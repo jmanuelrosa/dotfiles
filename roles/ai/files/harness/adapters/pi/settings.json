@@ -40,7 +40,7 @@
   ],
   "followUpMode": "one-at-a-time",
   "hideThinkingBlock": true,
-  "lastChangelogVersion": "1.6.0",
+  "lastChangelogVersion": "1.6.1",
   "defaultTools": [
     "+codemode"
   ],
@@ -78,6 +78,7 @@
     "{\"source\":\"npm:pi-cursor-sdk\",\"scope\":\"user\"}": "0.5.32",
     "{\"source\":\"npm:@gotgenes/pi-permission-system@41.0.0\",\"scope\":\"user\"}": "41.0.0",
     "{\"source\":\"npm:@tintinweb/pi-subagents\",\"scope\":\"user\"}": "0.25.0",
-    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.8.4"
+    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.8.4",
+    "{\"source\":\"npm:@gotgenes/pi-permission-system@42.2.0\",\"scope\":\"user\"}": "42.2.0"
   }
 }
