@@ -62,9 +62,7 @@
       "Bash(kura sync:*)",
       "Bash(cf auth whoami)",
       "Edit(**/.env.sample)",
-      "Edit(**/.env.example)",
-      "Edit(~/.work/**)",
-      "Edit(~/.work-archive/**)"
+      "Edit(**/.env.example)"
     ],
     "deny": [
       "Workflow",
@@ -519,6 +517,11 @@
             "type": "command",
             "command": "if [ -f ./kura.json ]; then ~/.local/bin/kura converge --quiet; fi",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/worktree-cleanup.sh",
+            "timeout": 10
           }
         ]
       },
@@ -637,9 +640,7 @@
         "~/.bun/install/cache",
         "~/.npm/_cacache",
         "~/.npm/_npx",
-        "~/.cache/uv",
-        "~/.work",
-        "~/.work-archive"
+        "~/.cache/uv"
       ],
       "denyRead": [
         "~/.ssh",
