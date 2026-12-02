@@ -95,7 +95,9 @@ network:
   # dns: [8.8.8.8, 1.1.1.1]
   #
   # Default: []
-  dns: null
+  dns:
+    - 1.1.1.1
+    - 8.8.8.8
   
   # DNS hostnames to resolve to custom targets using the internal resolver.
   # This setting has no effect if a custom DNS resolver list is supplied above.
@@ -154,6 +156,9 @@ docker:
     gc:
       defaultKeepStorage: 10GB
       enabled: true
+  dns:
+    - 1.1.1.1
+    - 8.8.8.8
   log-driver: json-file
   log-opts:
     max-file: "3"
