@@ -108,6 +108,16 @@ command = "if [ -f ./kura.json ]; then ~/.local/bin/kura converge --quiet; fi"
 timeout = 10
 harnesses = ["claude", "pi"]
 
+# Removes the work bundle's ticket worktrees whose branch has landed, in this repo and in
+# every repo its new-worktree.sh registered. It forks and returns at once, since a session
+# start waits for its hooks. Pi runs it from guardrails on `session_start`.
+[[hook]]
+id = "worktree-cleanup"
+event = "session_start"
+script = "worktree-cleanup.sh"
+timeout = 10
+harnesses = ["claude", "pi"]
+
 # No harness can hide a skill from the user and still leave it to the model, so a
 # dependency-only skill is refused on the prompt instead. Pi runs it from guardrails on
 # `input`, which fires before `/skill:` expands. Codex is off until its UserPromptSubmit

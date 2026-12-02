@@ -73,6 +73,12 @@
       "kind": "gate",
       "command": "if [ -f ./kura.json ]; then ~/.local/bin/kura converge --quiet; fi",
       "timeout": 10
+    },
+    {
+      "id": "worktree-cleanup",
+      "kind": "gate",
+      "script": "worktree-cleanup.sh",
+      "timeout": 10
     }
   ],
   "prompt_submit": [
