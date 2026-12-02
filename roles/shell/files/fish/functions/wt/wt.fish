@@ -24,7 +24,7 @@ function _wt_help
     echo "Usage: wt <subcommand> [args...]"
     echo ""
     echo "Subcommands:"
-    echo "  add [-b <branch>] [-h/--herdr] [-f/--focus] [-n/--nested] <dir>"
+    echo "  add [-b <branch>] [--no-herdr] [-f/--focus] [-n/--nested] <dir>"
     echo "                           Create worktree at sibling dir <dir>. Branch defaults"
     echo "                           to <dir>; pass -b/--branch to override (created from"
     echo "                           develop > main > master). Copies root/nested .env* files"
@@ -34,8 +34,8 @@ function _wt_help
     echo "                           runs kura converge to install the same skills, agents and"
     echo "                           bundles as the main checkout."
     echo "                           Installs deps from lockfile (frozen) if present."
-    echo "                           Pass -h/--herdr to also open the worktree as a workspace"
-    echo "                           in the current herdr session. Pass -f/--focus to move to"
+    echo "                           Inside a herdr session it also opens the worktree as a"
+    echo "                           workspace; pass --no-herdr to skip. Pass -f/--focus to move to"
     echo "                           the new worktree (cd, and focus the herdr workspace);"
     echo "                           without it the worktree is created in the background."
     echo "                           Writes .pi/sandbox.json so pi's sandbox can write the"
@@ -46,9 +46,9 @@ function _wt_help
     echo "                           branch with no upstream, and register the repo for the"
     echo "                           worktree-cleanup hook."
     echo "  list                     List all worktrees"
-    echo "  remove [-h/--herdr] [-f/--force] <name>"
-    echo "                           Remove a worktree (by branch name or path). Pass -h/--herdr"
-    echo "                           to also close its workspace in the current herdr session."
+    echo "  remove [--no-herdr] [-f/--force] <name>"
+    echo "                           Remove a worktree (by branch name or path). Inside a herdr"
+    echo "                           session it also closes its workspace; pass --no-herdr to skip."
     echo "  prune                    Prune stale worktree metadata"
 end
 
@@ -110,13 +110,13 @@ function _wt_herdr_workspace_id --argument-names abs_path
 end
 
 function _wt_add
-    argparse 'b/branch=' h/herdr f/focus n/nested -- $argv
+    argparse 'b/branch=' no-herdr f/focus n/nested -- $argv
     or return 1
 
     set -l dir $argv[1]
     if test -z "$dir"
         _ui err "wt add: missing directory name"
-        echo "Usage: wt add [-b <branch>] [-h/--herdr] [-f/--focus] [-n/--nested] <dir>" >&2
+        echo "Usage: wt add [-b <branch>] [--no-herdr] [-f/--focus] [-n/--nested] <dir>" >&2
         return 1
     end
 
@@ -243,14 +243,10 @@ function _wt_add
         set focus_arg --focus
     end
 
-    if set -q _flag_herdr
-        if _wt_in_herdr
-            _ui step "Opening worktree in herdr"
-            if not herdr worktree open --path $target --label $branch $focus_arg
-                _ui err "wt: herdr worktree open failed (the worktree was created regardless)"
-            end
-        else
-            _ui warn "wt: --herdr ignored (not inside a herdr session)"
+    if not set -q _flag_no_herdr; and _wt_in_herdr
+        _ui step "Opening worktree in herdr"
+        if not herdr worktree open --path $target --label $branch $focus_arg
+            _ui err "wt: herdr worktree open failed (the worktree was created regardless)"
         end
     end
 
@@ -262,7 +258,7 @@ function _wt_add
 end
 
 function _wt_remove
-    argparse f/force h/herdr -- $argv
+    argparse f/force no-herdr -- $argv
     or return 1
 
     set -l target $argv[1]
@@ -297,14 +293,8 @@ function _wt_remove
     end
 
     set -l ws_id
-    if set -q _flag_herdr
-        if _wt_in_herdr
-            if test -n "$resolved"
-                set ws_id (_wt_herdr_workspace_id $resolved)
-            end
-        else
-            _ui warn "wt: --herdr ignored (not inside a herdr session)"
-        end
+    if not set -q _flag_no_herdr; and _wt_in_herdr; and test -n "$resolved"
+        set ws_id (_wt_herdr_workspace_id $resolved)
     end
 
     git worktree remove $force_args $remove_arg

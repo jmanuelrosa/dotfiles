@@ -206,10 +206,10 @@ function create_worktree
         return 0
     end
 
-    # --focus is what makes herdr open the workspace focused, so the two travel together.
+    # wt add opens the herdr workspace itself; --focus is what makes it open focused.
     set -l wt_flags
     if set -q HERDR_ENV; and type -q herdr
-        set wt_flags --herdr --focus
+        set wt_flags --focus
     end
 
     wt add -b "$BRANCH_NAME" $wt_flags "$WORKTREE_DIR"
