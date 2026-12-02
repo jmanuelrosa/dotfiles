@@ -21,7 +21,7 @@ def worktree(tmp_path):
     home.mkdir()
     target = tmp_path / "feature checkout"
     converge_log = tmp_path / "converge.log"
-    env = os.environ.copy()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERDR_")}
     env.update(
         HOME=str(home),
         XDG_CONFIG_HOME=str(home / ".config"),
