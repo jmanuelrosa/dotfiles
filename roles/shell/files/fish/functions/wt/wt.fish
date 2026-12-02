@@ -24,7 +24,7 @@ function _wt_help
     echo "Usage: wt <subcommand> [args...]"
     echo ""
     echo "Subcommands:"
-    echo "  add [-b <branch>] [-h/--herdr] [-f/--focus] <dir>"
+    echo "  add [-b <branch>] [-h/--herdr] [-f/--focus] [-n/--nested] <dir>"
     echo "                           Create worktree at sibling dir <dir>. Branch defaults"
     echo "                           to <dir>; pass -b/--branch to override (created from"
     echo "                           develop > main > master). Copies root/nested .env* files"
@@ -41,6 +41,10 @@ function _wt_help
     echo "                           Writes .pi/sandbox.json so pi's sandbox can write the"
     echo "                           repo's git common dir, which a linked worktree keeps"
     echo "                           outside its own directory."
+    echo "                           Pass -n/--nested to create it at .worktrees/<dir> inside"
+    echo "                           the main checkout instead, from the fetched origin default"
+    echo "                           branch with no upstream, and register the repo for the"
+    echo "                           worktree-cleanup hook."
     echo "  list                     List all worktrees"
     echo "  remove [-h/--herdr] [-f/--force] <name>"
     echo "                           Remove a worktree (by branch name or path). Pass -h/--herdr"
@@ -85,6 +89,20 @@ function _wt_pi_sandbox --argument-names target
     printf '%s\n' .gitignore sandbox.json >$target/.pi/.gitignore
 end
 
+function _wt_register --argument-names main_wt
+    # The worktree-cleanup hook reads this list to find the repos that hold nested worktrees.
+    # The work bundle's new-worktree.sh writes the same file.
+    set -l state ~/.local/state
+    if set -q XDG_STATE_HOME; and test -n "$XDG_STATE_HOME"
+        set state $XDG_STATE_HOME
+    end
+    set -l registry $state/worktrees/repos
+    mkdir -p (path dirname $registry)
+    if not command grep -qxF -- $main_wt $registry 2>/dev/null
+        echo $main_wt >>$registry
+    end
+end
+
 function _wt_herdr_workspace_id --argument-names abs_path
     herdr worktree list --json 2>/dev/null \
         | jq -r --arg p $abs_path \
@@ -92,13 +110,13 @@ function _wt_herdr_workspace_id --argument-names abs_path
 end
 
 function _wt_add
-    argparse 'b/branch=' h/herdr f/focus -- $argv
+    argparse 'b/branch=' h/herdr f/focus n/nested -- $argv
     or return 1
 
     set -l dir $argv[1]
     if test -z "$dir"
         _ui err "wt add: missing directory name"
-        echo "Usage: wt add [-b <branch>] [-h/--herdr] [-f/--focus] <dir>" >&2
+        echo "Usage: wt add [-b <branch>] [-h/--herdr] [-f/--focus] [-n/--nested] <dir>" >&2
         return 1
     end
 
@@ -113,8 +131,20 @@ function _wt_add
     end
 
     set -l main_wt (git worktree list --porcelain | head -n 1 | string replace 'worktree ' '')
-    set -l parent_dir (dirname $main_wt)
-    set -l target "$parent_dir/$dir"
+    set -l target (path dirname $main_wt)/$dir
+    if set -q _flag_nested
+        if string match -q -- '*/*' $dir; or string match -q -- '.*' $dir
+            _ui err "wt add: --nested takes a name, not a path: $dir"
+            return 1
+        end
+        set target $main_wt/.worktrees/$dir
+        # A repo can set its own core.excludesFile, so the global ignore is not enough.
+        if not git -C $main_wt check-ignore -q .worktrees/$dir
+            set -l common (git -C $main_wt rev-parse --path-format=absolute --git-common-dir)
+            mkdir -p $common/info
+            echo .worktrees/ >>$common/info/exclude
+        end
+    end
 
     if test -e $target
         _ui err "wt add: target already exists: "(_ui path $target)
@@ -134,6 +164,16 @@ function _wt_add
         set base HEAD
     end
 
+    # A nested worktree is a ticket's build tree, so it starts from what origin has now,
+    # and with no upstream: tracking origin/<default> would aim a bare push at it.
+    set -l track_args
+    if set -q _flag_nested; and test "$base" != HEAD
+        if git -C $main_wt fetch --quiet origin; and git -C $main_wt show-ref --verify --quiet refs/remotes/origin/$base
+            set base origin/$base
+            set track_args --no-track
+        end
+    end
+
     if git show-ref --verify --quiet refs/heads/$branch
         _ui step "Checking out existing branch '$branch' into $dir/"
         git worktree add $target $branch; or return 1
@@ -142,10 +182,10 @@ function _wt_add
         git worktree add -b $branch $target origin/$branch; or return 1
     else
         _ui step "Creating new branch '$branch' from '$base' into $dir/"
-        git worktree add -b $branch $target $base; or return 1
+        git worktree add $track_args -b $branch $target $base; or return 1
     end
 
-    for envfile in (command find $main_wt -type d \( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name vendor -o -path '*/.claude/worktrees' \) -prune -o \( -type f -o -type l \) -name '.env*' -print0 | string split0)
+    for envfile in (command find $main_wt -type d \( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name vendor -o -path '*/.claude/worktrees' -o -path '*/.worktrees' \) -prune -o \( -type f -o -type l \) -name '.env*' -print0 | string split0)
         set -l relative (string replace -- "$main_wt/" "" $envfile | string collect)
         set -l destination $target/$relative
         _ui step "Copying $relative"
@@ -172,6 +212,10 @@ function _wt_add
     end
 
     _wt_pi_sandbox $target
+
+    if set -q _flag_nested
+        _wt_register $main_wt
+    end
 
     set -l prev_dir $PWD
     cd $target
