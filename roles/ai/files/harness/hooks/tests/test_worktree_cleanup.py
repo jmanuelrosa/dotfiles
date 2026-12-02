@@ -6,6 +6,7 @@ A worktree is aged past the quiet window by rewinding its files' mtimes, since a
 one would otherwise always look in use. Runs with --foreground so it does not fork.
 """
 
+import json
 import os
 import subprocess
 import time
@@ -41,7 +42,32 @@ def world(tmp_path, monkeypatch):
     git(upstream, "push", "--quiet", "origin", "main")
     main = tmp_path / "product"
     git(tmp_path, "clone", "--quiet", str(origin), str(main))
-    return {"tmp": tmp_path, "upstream": upstream, "main": Path(os.path.realpath(main))}
+    herdr_calls, herdr_listing = stub_herdr(tmp_path, monkeypatch)
+    return {
+        "tmp": tmp_path,
+        "upstream": upstream,
+        "main": Path(os.path.realpath(main)),
+        "herdr_calls": herdr_calls,
+        "herdr_listing": herdr_listing,
+    }
+
+
+def stub_herdr(tmp_path, monkeypatch):
+    """A herdr on PATH that records its arguments, so no test reaches the real one."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "herdr.calls"
+    calls.touch()
+    listing = tmp_path / "herdr.json"
+    listing.write_text("[]")
+    stub = bin_dir / "herdr"
+    stub.write_text(
+        f'#!/bin/sh\necho "$*" >>"{calls}"\n'
+        f'if [ "$1 $2" = "worktree list" ]; then cat "{listing}"; fi\n'
+    )
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    return calls, listing
 
 
 def tree(world, name, commit=True, push=True):
@@ -174,6 +200,25 @@ def test_a_tree_outside_the_worktrees_directory_is_kept(world):
     run(world["main"])
 
     assert path.exists()
+
+
+def test_a_removed_tree_closes_its_herdr_workspace_and_no_other(world):
+    landed_path, branch = tree(world, "t-009")
+    kept_path, _ = tree(world, "t-010")
+    land(world, branch)
+    age(landed_path)
+    age(kept_path)
+    world["herdr_listing"].write_text(json.dumps({"worktrees": [
+        {"path": str(landed_path), "open_workspace_id": "w-landed"},
+        {"path": str(kept_path), "open_workspace_id": "w-kept"},
+    ]}))
+
+    run(world["main"])
+
+    calls = world["herdr_calls"].read_text()
+    assert not landed_path.exists()
+    assert "workspace close w-landed" in calls
+    assert "w-kept" not in calls
 
 
 def test_disabled_does_nothing(world, monkeypatch):

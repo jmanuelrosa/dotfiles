@@ -17,10 +17,13 @@ doubt keeps it:
 
 A session start waits for its hooks and fetching every registered repo takes seconds, so
 the hook forks and returns at once, and the child works with every stream closed. Each
-removal is appended to cleanup.log beside the registry. Always exits 0.
+removal is appended to cleanup.log beside the registry, and a herdr workspace open on a
+removed tree is closed with it. Always exits 0.
 WORKTREE_CLEANUP_DISABLE=1 turns it off; --foreground runs it in place, for tests.
 """
+import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -28,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 QUIET_MINUTES = 30
+HERDR_TIMEOUT_SECONDS = 5
 WORKTREES_DIR = ".worktrees"
 SKIPPED_DIRS = {".git", "node_modules"}
 STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "worktrees"
@@ -112,6 +116,40 @@ def touched_since(path, cutoff):
     return False
 
 
+def herdr_workspaces(main):
+    """{tree path: open herdr workspace id}, empty when herdr is missing or not running."""
+    if not shutil.which("herdr"):
+        return {}
+    try:
+        result = subprocess.run(
+            ["herdr", "worktree", "list", "--json", "--cwd", str(main)],
+            capture_output=True, text=True, timeout=HERDR_TIMEOUT_SECONDS,
+        )
+        listing = json.loads(result.stdout) if result.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {}
+    found, pending = {}, [listing]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            if isinstance(node.get("path"), str) and node.get("open_workspace_id"):
+                found[real(node["path"])] = node["open_workspace_id"]
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
+    return found
+
+
+def close_workspace(workspace):
+    try:
+        subprocess.run(
+            ["herdr", "workspace", "close", workspace],
+            capture_output=True, timeout=HERDR_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def log(line):
     STATE.mkdir(parents=True, exist_ok=True)
     with LOG.open("a", encoding="utf-8") as fh:
@@ -125,6 +163,7 @@ def clean(main, own):
     if not default:
         return
     cutoff = time.time() - QUIET_MINUTES * 60
+    workspaces = None
     for path, branch, locked in list(worktrees(main)):
         if locked or not branch or path == own:
             continue
@@ -132,10 +171,15 @@ def clean(main, own):
             continue
         if out(path, "status", "--porcelain") != "" or touched_since(path, cutoff):
             continue
+        if workspaces is None:
+            workspaces = herdr_workspaces(main)
         if git(main, "worktree", "remove", str(path)).returncode != 0:
             continue
         git(main, "branch", "-D", branch)
         log(f"removed {path} ({branch} landed on {default})")
+        if path in workspaces:
+            close_workspace(workspaces[path])
+            log(f"closed herdr workspace {workspaces[path]} for {path}")
     git(main, "worktree", "prune")
 
 
