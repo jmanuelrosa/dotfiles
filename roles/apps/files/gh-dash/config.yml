@@ -1,28 +1,55 @@
 prSections:
+  - title: 👀 Review
+    filters: is:open review-requested:@me draft:false -author:app/dependabot -author:app/renovate
+  - title: 🔴 Changes requested
+    filters: is:open author:@me review:changes_requested
+  - title: ❌ CI failing
+    filters: is:open author:@me status:failure
+  - title: 🚀 Mine
+    filters: is:open author:@me draft:false
+  - title: 📝 Drafts
+    filters: is:open author:@me draft:true
+  - title: 💤 Stale
+    filters: is:open author:@me updated:<{{ .Now | dateModify "-336h" | htmlDate }}
+  - title: 💬 Involved
+    filters: is:open involves:@me -author:@me -author:app/dependabot -author:app/renovate
   - title: Addingwell
-    filters: is:open org:addingwell
-  - title: Personal
-    filters: is:open org:jmanuelrosa
+    filters: is:open org:addingwell -author:app/dependabot -author:app/renovate
+  - title: Pentla
+    filters: is:open org:pentla-tech -author:app/dependabot -author:app/renovate
   - title: 3Bitslost
-    filters: is:open org:3bitslost-team
-  - title: My Pull Requests
-    filters: is:open author:@me
-  - title: 📝 My draft PRs
-    filters: is:open assignee:@me is:draft sort:created-desc
-  - title: Needs My Review
-    filters: is:open review-requested:@me
-  - title: Involved
-    filters: is:open involves:@me -author:@me
+    filters: is:open org:3bitslost-team -author:app/dependabot -author:app/renovate
+  - title: Personal
+    filters: is:open user:jmanuelrosa -author:app/dependabot -author:app/renovate
+  - title: 🤖 Bots
+    filters: is:open author:app/dependabot author:app/renovate org:addingwell org:pentla-tech org:3bitslost-team user:jmanuelrosa
 
 issuesSections:
-  - title: My Issues
-    filters: is:open author:@me
-  - title: Assigned
+  - title: 📌 Assigned
     filters: is:open assignee:@me
-  - title: Involved
-    filters: is:open involves:@me -author:@me
+  - title: 📝 Mine
+    filters: is:open author:@me
+  - title: 💤 Stale
+    filters: is:open assignee:@me updated:<{{ .Now | dateModify "-336h" | htmlDate }}
+  - title: 💬 Involved
+    filters: is:open involves:@me -author:@me -assignee:@me
+  - title: Addingwell
+    filters: is:open org:addingwell
+  - title: Pentla
+    filters: is:open org:pentla-tech
+  - title: 3Bitslost
+    filters: is:open org:3bitslost-team
+  - title: Personal
+    filters: is:open user:jmanuelrosa
 
+# Notification filters only accept exact repo:owner/name (one API call per repo), so there is no org scope.
 notificationsSections:
+  - title: 👀 Review requests
+    filters: reason:review_requested
+  - title: 💬 Mentions
+    filters: reason:mention reason:team_mention
+  - title: 🙋 Participating
+    filters: reason:participating
   - title: 📬 All
     filters: ""
 
@@ -85,31 +112,41 @@ theme:
 
 # {{.RepoPath}} resolves through repoPaths, so these only work on mapped repos
 keybindings:
-  universal:
-    - key: g
-      name: lazygit
-
-    - key: ctrl+a
-      command: >
-        gh pr review --repo {{.RepoName}} --approve --body "$(gum input --prompt='Approval Comment: ')" {{.PrNumber}}
-      name: approve
-
-    - key: ctrl+m
-      command: >
-        gh pr merge --repo {{.RepoName}} {{.PrNumber}} --squash --admin --delete-branch
-      name: merge (admin, squash)
-
   prs:
     - key: e
       name: code
       command: code {{.RepoPath}}
 
+    - key: g
+      name: lazygit
+      command: lazygit -p {{.RepoPath}}
+
+    - key: M
+      name: merge (squash)
+      command: gh pr merge --repo {{.RepoName}} {{.PrNumber}} --squash --delete-branch
+
+    # Backgrounded because gh-dash suspends its UI until a custom command exits.
+    - key: ctrl+r
+      name: claude review
+      command: >
+        dir="${XDG_STATE_HOME:-$HOME/.local/state}/gh-dash/reviews/{{.RepoName}}" &&
+        mkdir -p "$dir" &&
+        gh pr diff {{.PrNumber}} --repo {{.RepoName}} |
+        (cd {{.RepoPath}} && claude -p
+        "Review the pull request diff on stdin ({{.RepoName}}#{{.PrNumber}}).
+        Load the review-mechanics skill and follow the code-review policy.
+        Read the repository for context. Output only the report."
+        --allowedTools Read Grep Glob Skill) > "$dir/{{.PrNumber}}.md" 2>&1 &
+
 # Lets the built-in checkout keybinding (C) find local clones.
 # Didomi repos live on GitLab, so they are out of gh-dash's scope.
 repoPaths:
   jmanuelrosa/dotfiles: ~/Developer/dotfiles
+  jmanuelrosa/agent-catalog: ~/Developer/agent-catalog
   jmanuelrosa/*: ~/Developer/personal/*
   addingwell/*: ~/Developer/work/addingwell/*
+  pentla-tech/*: ~/Developer/work/pentla/*
+  3bitslost-team/*: ~/Developer/3bitslost/*
 
 # Same diff pager as git (pager.diff in .gitconfig)
 pager:
