@@ -10,6 +10,8 @@ browsers:
   chrome_3bits:
     bundle_id: com.google.Chrome
     profile: "3bitslost"
+  brave:
+    bundle_id: com.brave.Browser
   zen:
     bundle_id: app.zen-browser.zen
 
@@ -23,16 +25,33 @@ rules:
   - host: "didomi.atlassian.net"
     browser: helium
 
+  - slack_workspace: didomi.slack.com
+    browser: helium
+  - slack_workspace: pentla.slack.com
+    browser: brave
   - source_app: Slack
     browser: helium
 
-  - cwd: "~/Developer/work/*"
+  - cwd: "~/Developer/work/didomi"
     browser: helium
+  - cwd: "~/Developer/work/addingwell"
+    browser: helium
+  - cwd: "~/Developer/work/pentla"
+    browser: brave
   - cwd: "~/Developer/personal/*"
     browser: chrome_dev
   - cwd: "~/Developer/3bitslost"
     browser: chrome_3bits
 
   - host: github.com
-    path: "/3bitslost-team/*"
-    browser: chrome_3bits
+    path: "/addingwell/*"
+    browser: helium
+  - host: github.com
+    path: "/pentla-tech/*"
+    browser: brave
+  - host: github.com
+    path: "/jmanu/*"
+    browser: brave
+  - host: github.com
+    path: "//jmanuelrosa/*"
+    browser: chrome_dev
