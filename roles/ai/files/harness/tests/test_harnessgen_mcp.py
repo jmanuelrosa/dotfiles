@@ -41,6 +41,8 @@ def claude_excludes(root, names):
 def test_shared_servers_and_notion_policy():
     assert mcp.load(ROOT) == {
         "drawio": {"type": "http", "url": "https://mcp.draw.io/mcp"},
+        "figma-personal": {"type": "http", "url": "https://mcp.figma.com/mcp"},
+        "figma-work": {"type": "http", "url": "https://mcp.figma.com/mcp"},
         "notion": {"type": "http", "url": "https://mcp.notion.com/mcp"},
         "slack": {"type": "http", "url": "https://mcp.slack.com/mcp"},
     }

@@ -1,5 +1,11 @@
 {
   "mcpServers": {
+    "figma-personal": {
+      "enabled": false
+    },
+    "figma-work": {
+      "enabled": false
+    },
     "notion": {
       "enabled": false
     },

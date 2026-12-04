@@ -4,6 +4,14 @@
       "type": "http",
       "url": "https://mcp.draw.io/mcp"
     },
+    "figma-personal": {
+      "type": "http",
+      "url": "https://mcp.figma.com/mcp"
+    },
+    "figma-work": {
+      "type": "http",
+      "url": "https://mcp.figma.com/mcp"
+    },
     "notion": {
       "type": "http",
       "url": "https://mcp.notion.com/mcp"
