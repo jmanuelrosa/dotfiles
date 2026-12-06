@@ -163,13 +163,13 @@
 
 # Include other gitconfig files depending on the directory (case non-sensitive)
 [includeIf "gitdir/i:~/Developer/work/didomi/"]
-  path = ~/Developer/work/.gitconfig.didomi
+  path = ~/Developer/work/didomi/.gitconfig.didomi
 
 [includeIf "gitdir/i:~/Developer/work/addingwell/"]
-  path = ~/Developer/work/.gitconfig.addingwell
+  path = ~/Developer/work/addingwell/.gitconfig.addingwell
 
 [includeif "gitdir/i:~/Developer/work/pentla/"]
-  path = ~/Developer/work/.gitconfig.pentla
+  path = ~/Developer/work/pentla/.gitconfig.pentla
 
 [push]
   default = current
