@@ -31,11 +31,10 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Deploy SSH config (multi-account routing on work profile)
+- name: Deploy SSH config
   ansible.builtin.copy:
     src: config
     dest: "{{ HOME }}/.ssh/config"
     mode: "0600"
     force: true
     backup: true
-  when: profile == 'work'
