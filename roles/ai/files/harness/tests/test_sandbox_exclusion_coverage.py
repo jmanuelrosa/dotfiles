@@ -21,7 +21,7 @@ def test_no_claude_command_bypasses_the_sandbox():
 def test_both_harnesses_exempt_the_same_commands():
     claude = emit_claude.sandbox(POLICY.sandbox, POLICY.adapter("claude")["sandbox"])
     assert claude["excludedCommands"] == emit_pi.sandbox(POLICY)["excludedCommands"]
-    assert claude["excludedCommands"] == ["gcloud", "bq"]
+    assert claude["excludedCommands"] == ["gcloud", "bq", "cf", "wrangler"]
 
 
 @pytest.mark.parametrize("probe", [
