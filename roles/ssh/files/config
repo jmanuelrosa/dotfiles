@@ -13,3 +13,6 @@ Host gitlab.com-work
   User git
   IdentityFile ~/.ssh/id_didomi
   IdentitiesOnly yes
+
+Host *
+  KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
