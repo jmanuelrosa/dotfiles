@@ -41,10 +41,10 @@ alias clean:brew='brew autoremove && brew cleanup --prune=all --scrub'
 alias clean:docker=clean_docker
 alias clean:node=clean_node
 
-alias clean:ai='clean:claude $argv; and clean:pi $argv'
-alias clean:ai:skills='clean:claude:skills $argv; and clean:pi:skills $argv'
-alias clean:ai:agents='clean:claude:agents $argv; and clean:pi:agents $argv'
-alias clean:ai:purge='clean:claude:purge $argv; and clean:pi:purge $argv'
+alias clean:ai='clean:claude $argv; and clean:pi'
+alias clean:ai:skills='clean:claude:skills $argv; and clean:pi:skills'
+alias clean:ai:agents='clean:claude:agents $argv; and clean:pi:agents'
+alias clean:ai:purge='clean:claude:purge $argv; and clean:pi:purge'
 
 # Remove Claude Code artifacts under a directory tree: skills, agents, whole .claude projects, or everything on the machine
 alias clean:claude='clean_claude project'
