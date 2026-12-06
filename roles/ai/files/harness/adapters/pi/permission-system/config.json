@@ -595,6 +595,14 @@
         "action": "deny",
         "reason": "denied by Claude Code policy: Bash(sentry auth token *)"
       },
+      "wrangler auth token": {
+        "action": "deny",
+        "reason": "denied by Claude Code policy: Bash(wrangler auth token)"
+      },
+      "wrangler auth token *": {
+        "action": "deny",
+        "reason": "denied by Claude Code policy: Bash(wrangler auth token *)"
+      },
       "security -i": {
         "action": "deny",
         "reason": "denied by Claude Code policy: Bash(security -i)"

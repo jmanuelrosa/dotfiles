@@ -2,7 +2,6 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "cleanupPeriodDays": 365,
   "syncClaudeAiSkills": false,
-  "includeGitInstructions": false,
   "env": {
     "CLAUDE_AFK_TIMEOUT_MS": "99999999",
     "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
@@ -21,6 +20,7 @@
     "commit": "",
     "pr": ""
   },
+  "includeGitInstructions": false,
   "permissions": {
     "allow": [
       "WebFetch",
@@ -292,6 +292,8 @@
       "Bash(sentry auth logout *)",
       "Bash(sentry auth token)",
       "Bash(sentry auth token *)",
+      "Bash(wrangler auth token)",
+      "Bash(wrangler auth token *)",
       "Bash(security -i)",
       "Bash(security -i *)",
       "Bash(security dump-keychain)",
@@ -322,7 +324,7 @@
       "mcp__Supabase"
     ]
   },
-  "model": "opus[1m]",
+  "model": "opus",
   "fallbackModel": [
     "sonnet"
   ],
@@ -670,7 +672,9 @@
     "enableWeakerNetworkIsolation": false,
     "excludedCommands": [
       "gcloud",
-      "bq"
+      "bq",
+      "cf",
+      "wrangler"
     ]
   },
   "feedbackSurveyRate": 0,

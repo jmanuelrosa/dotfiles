@@ -2,7 +2,9 @@
   "enabled": true,
   "excludedCommands": [
     "gcloud",
-    "bq"
+    "bq",
+    "cf",
+    "wrangler"
   ],
   "permissionPromptTimeoutSeconds": 120,
   "permissionPromptMaxAttempts": 2,

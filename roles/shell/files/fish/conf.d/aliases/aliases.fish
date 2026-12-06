@@ -46,11 +46,13 @@ alias clean:ai:skills='clean:claude:skills $argv; and clean:pi:skills'
 alias clean:ai:agents='clean:claude:agents $argv; and clean:pi:agents'
 alias clean:ai:purge='clean:claude:purge $argv; and clean:pi:purge'
 
+# Remove Claude Code artifacts under a directory tree: skills, agents, whole .claude projects, or everything on the machine
 alias clean:claude='clean_claude project'
 alias clean:claude:skills='clean_claude skills'
 alias clean:claude:agents='clean_claude agents'
 alias clean:claude:purge='clean_claude purge'
 
+# Remove Pi artifacts under a directory tree: skills, agents, whole .claude projects, or everything on the machine
 alias clean:pi='clean_pi project'
 alias clean:pi:skills='clean_pi skills'
 alias clean:pi:agents='clean_pi agents'
