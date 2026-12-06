@@ -422,6 +422,12 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["wrangler", "auth", "token"],
+    decision = "forbidden",
+    justification = "denied by dotfiles policy: wrangler auth token",
+)
+
+prefix_rule(
     pattern = ["security", "-i"],
     decision = "forbidden",
     justification = "denied by dotfiles policy: security -i",

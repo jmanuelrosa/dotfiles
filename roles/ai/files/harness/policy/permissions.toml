@@ -185,6 +185,8 @@ deny = [
   "sentry auth logout *",
   "sentry auth token",
   "sentry auth token *",
+  "wrangler auth token",
+  "wrangler auth token *",
   # The sandbox does not fence the login keychain, where gh and glab keep their tokens.
   # cli-egress-gate parses every spelling of these; the denies hold if the hook is absent.
   "security -i",
