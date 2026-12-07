@@ -43,6 +43,8 @@ allow_domains = [
   "api.first.org",
   "releases.electronjs.org",
   "nodejs.org",
+  "pypi.org",
+  "files.pythonhosted.org",
 ]
 allow_local_binding = true
 
@@ -55,6 +57,7 @@ allow_write = [
   "~/.npm/_cacache",
   "~/.npm/_npx",
   "~/.cache/uv",
+  "~/Developer/brain",
 ]
 allow_read = [
   "~/.config/gh",
