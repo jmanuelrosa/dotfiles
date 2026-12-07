@@ -1059,7 +1059,9 @@
     "external_directory": {
       "*": "ask",
       "~/.claude/skills/*": "allow",
-      "~/.agents/skills/*": "allow"
+      "~/.agents/skills/*": "allow",
+      "/tmp/claude/*": "allow",
+      "/private/tmp/claude/*": "allow"
     },
     "mcp": {
       "*": "ask",
