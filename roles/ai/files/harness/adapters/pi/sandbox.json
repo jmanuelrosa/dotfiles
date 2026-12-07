@@ -31,7 +31,9 @@
       "www.cisa.gov",
       "api.first.org",
       "releases.electronjs.org",
-      "nodejs.org"
+      "nodejs.org",
+      "pypi.org",
+      "files.pythonhosted.org"
     ],
     "allowLocalBinding": true
   },
@@ -43,6 +45,7 @@
       "~/.npm/_cacache",
       "~/.npm/_npx",
       "~/.cache/uv",
+      "~/Developer/brain",
       "/var/folders"
     ],
     "allowRead": [
