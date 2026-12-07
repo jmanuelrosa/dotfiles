@@ -28,7 +28,7 @@ Five things about the translation that are silent if forgotten:
   rather than emitted and immediately overwritten.
 - **A doubled star is not a globstar here.** A single `*` already crosses path
   separators and `**` is documented as equivalent to it, so `**/.env` becomes `*/.env`
-  rather than the `/**/.env` that `test_pi_sandbox.py` writes for the other layer.
+  rather than the project-anchored `**/.env` that `test_pi_sandbox.py` writes for the other layer.
   Anything under `~` keeps its tilde, which this package expands.
 - **A reason is only legal inside a pattern map.** The schema takes a surface value as
   either an action string or a map of patterns, so `{"action": "deny", ...}` written

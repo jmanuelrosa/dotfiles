@@ -53,19 +53,6 @@ DARWIN_TEMP_ROOT = "/var/folders"
 CLAUDE_CONNECTOR_PREFIX = "claude_ai_"
 
 
-def to_sandbox_pattern(pattern):
-    """The "anywhere" prefix, made absolute.
-
-    pi-sandbox runs any pattern containing `*` through `resolve()`, which anchors a
-    relative one to the current directory. So `**/.env` would stop meaning "any .env"
-    and start meaning "an .env under this project", which is a narrowing no reader of
-    the policy would expect. A leading slash restores the original reach.
-    """
-    if pattern.startswith("**/"):
-        return "/" + pattern
-    return pattern
-
-
 def unique(patterns):
     """In order, without repeats.
 
@@ -156,7 +143,7 @@ def policy_allow_read(manifest):
 def policy_deny_read(manifest):
     filesystem = manifest.sandbox["filesystem"]
     paths = manifest.permissions["paths"]
-    return unique(list(filesystem["deny_read"]) + [to_sandbox_pattern(p) for p in paths["deny_read"]])
+    return unique(list(filesystem["deny_read"]) + list(paths["deny_read"]))
 
 
 def without_carve_outs(denies, allows):
@@ -191,7 +178,7 @@ def sandbox(manifest):
             "allowWrite": allow_write + [DARWIN_TEMP_ROOT],
             "allowRead": allow_read,
             "denyRead": without_carve_outs(policy_deny_read(manifest), allow_read),
-            "denyWrite": unique(to_sandbox_pattern(p) for p in manifest.permissions["paths"]["deny_edit"]),
+            "denyWrite": unique(manifest.permissions["paths"]["deny_edit"]),
         },
     }
 

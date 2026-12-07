@@ -53,7 +53,7 @@ import re
 
 from dotkit.testing import CLAUDE_SETTINGS, PI, harness_links
 from harnessgen import emit_pi, manifest
-from harnessgen.emit_pi import SANDBOX, to_sandbox_pattern
+from harnessgen.emit_pi import SANDBOX
 
 PI_SANDBOX = manifest.find_root(PI) / SANDBOX
 
@@ -99,18 +99,21 @@ def test_the_credential_paths_claude_hides_are_hidden_from_pi():
         assert path in denied, f"{path} is denied to Claude and readable by pi"
 
 
-def test_the_anywhere_patterns_survive_translation():
-    """`**/.env` anchored to cwd is a rule that looks present and matches almost nothing."""
-    assert to_sandbox_pattern("**/.env") == "/**/.env"
-    assert to_sandbox_pattern("~/.ssh/**") == "~/.ssh/**"
-    for pattern in pi_sandbox()["filesystem"]["denyWrite"]:
-        assert not pattern.startswith("**/"), f"{pattern} would silently narrow to the project dir"
+def test_the_anywhere_patterns_stay_anchored_to_the_project_as_in_claude():
+    """Claude reads `**/.env` from the working directory down, and pi-sandbox anchors it the same way.
+
+    Widening it to `/**/.env` denies the whole disk, so a test suite run by a pre-push hook
+    can no longer create the `.env` or lockfile fixtures it needs under the temp directory.
+    """
+    for key in ("denyRead", "denyWrite"):
+        for pattern in pi_sandbox()["filesystem"][key]:
+            assert not pattern.startswith("/**/"), f"{pattern} reaches past the project"
 
 
 def test_secrets_are_denied_for_write_as_well_as_read():
     """Claude denies editing what it denies reading, and both halves have to cross."""
     fs = pi_sandbox()["filesystem"]
-    for pattern in ("/**/.env", "/**/*.pem", "/**/*.key"):
+    for pattern in ("**/.env", "**/*.pem", "**/*.key"):
         assert pattern in fs["denyRead"], f"{pattern} is readable by pi"
         assert pattern in fs["denyWrite"], f"{pattern} is writable by pi"
 
@@ -120,7 +123,7 @@ def test_the_system_ca_bundle_is_readable_but_not_writable():
     fs = pi_sandbox()["filesystem"]
     ca_bundle = "/etc/ssl/cert.pem"
     assert ca_bundle in fs["allowRead"]
-    assert any(covers(pattern, ca_bundle) for pattern in fs["denyWrite"])
+    assert not any(covers(pattern, ca_bundle) for pattern in fs["allowWrite"])
 
 
 def test_no_unexpanded_variable_reaches_the_config():
