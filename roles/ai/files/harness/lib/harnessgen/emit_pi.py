@@ -41,6 +41,15 @@ SHARED_SKILL_PATHS = [
     "~/.agents/skills/*",
 ]
 
+# Where the catalog's git skills hand a plan or body file to their own scripts. Claude
+# grants it through each skill's allowed-tools; pi has no skill-scoped grant, so without
+# this every /deliver, /commit or /pr run asks once per file and once per script call.
+# Both spellings, because a rule matches the path as the command names it.
+SKILL_SCRATCH_PATHS = [
+    "/tmp/claude/*",
+    "/private/tmp/claude/*",
+]
+
 # Tool surfaces pi gates that Claude never prompts for, listed so the universal
 # fallback does not have to decide them. Claude auto-allows its read-only and
 # orchestration tools in the same way.
@@ -205,7 +214,7 @@ def permissions(manifest):
             [(to_path_pattern(p), emit_claude.path_rule("Edit", p)) for p in paths["deny_edit"]],
             [to_path_pattern(p) for p in paths["allow_edit"]],
         ),
-        "external_directory": surface("ask", SHARED_SKILL_PATHS, []),
+        "external_directory": surface("ask", SHARED_SKILL_PATHS + SKILL_SCRATCH_PATHS, []),
         "mcp": surface(
             "ask",
             [],
