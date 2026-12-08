@@ -684,9 +684,9 @@
         "/etc/ssl/cert.pem",
         "~/.config/acli",
         "~/Developer/agent-catalog/skills",
-        "~/Developer/dotfiles/.worktrees/dot-insights/roles/ai/files/harness/hooks",
+        "~/Developer/dotfiles/roles/ai/files/harness/hooks",
         "~/Developer/agent-catalog/bundles",
-        "~/Developer/dotfiles/.worktrees/dot-insights/roles/ai/files/harness/adapters/claude/settings.json"
+        "~/Developer/dotfiles/roles/ai/files/harness/adapters/claude/settings.json"
       ]
     },
     "enableWeakerNetworkIsolation": false,
