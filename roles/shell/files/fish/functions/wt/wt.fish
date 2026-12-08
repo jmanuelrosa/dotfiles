@@ -284,7 +284,7 @@ function _wt_add
             _ui step "Copying $config_dir/"
             mkdir -p $target/$config_dir; or return 1
             for config_path in (command find -H $main_wt/$config_dir -mindepth 1 -maxdepth 1 -print0 | string split0)
-                if test "$config_path" = "$main_wt/.claude/worktrees"
+                if contains -- $config_path $main_wt/.claude/worktrees $main_wt/.claude/settings.local.json
                     continue
                 end
                 cp -R $config_path $target/$config_dir/; or return 1

@@ -30,7 +30,6 @@
       "tree *": "allow",
       "wc *": "allow",
       "which *": "allow",
-      "xargs *": "allow",
       "gh *": "allow",
       "glab *": "allow",
       "acli *": "allow",
