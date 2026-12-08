@@ -208,3 +208,51 @@ def test_preserves_relative_skill_bridge_and_catalog_links(worktree):
 def test_convergence_precedes_dependency_install():
     source = WT_FISH.read_text()
     assert source.index("kura converge --quiet") < source.index("if test -f pnpm-lock.yaml")
+
+
+@pytest.mark.parametrize(
+    ("args", "heading"),
+    [
+        ([], "Usage: wt <command>"),
+        (["help", "add"], "Usage: wt add [options] <dir>"),
+        (["add", "--help"], "Usage: wt add [options] <dir>"),
+        (["a", "-h"], "Usage: wt add [options] <dir>"),
+        (["rm", "--help"], "Usage: wt remove [options] <name>"),
+        (["ls", "-h"], "Usage: wt list"),
+        (["prune", "--help"], "Usage: wt prune"),
+    ],
+)
+def test_help_routes_to_the_requested_command(tmp_path, args, heading):
+    fish = shutil.which("fish")
+    if fish is None:
+        pytest.skip("Fish is required for shell behavior tests")
+
+    command = f"function _ui; end; source {shlex.quote(str(WT_FISH))}; wt {shlex.join(args)}"
+    result = subprocess.run(
+        [fish, "--no-config", "--command", command],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0].startswith(heading)
+
+
+def test_help_rejects_an_unknown_command(tmp_path):
+    fish = shutil.which("fish")
+    if fish is None:
+        pytest.skip("Fish is required for shell behavior tests")
+
+    command = f"function _ui; end; source {shlex.quote(str(WT_FISH))}; wt help nope"
+    result = subprocess.run(
+        [fish, "--no-config", "--command", command],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.returncode == 1
+    assert "Usage: wt <command>" in result.stderr
