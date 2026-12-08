@@ -680,7 +680,7 @@ def config_reason(tokens, cwd, transcript_path):
     return None
 
 
-def skills_in_window(transcript_path):
+def read_events(transcript_path):
     if not transcript_path:
         return None
     path = Path(transcript_path)
@@ -694,6 +694,16 @@ def skills_in_window(transcript_path):
                     events.append(json.loads(raw))
                 except Exception:
                     continue
+        return events
+    except Exception:
+        return None
+
+
+def skills_in_window(transcript_path):
+    events = read_events(transcript_path)
+    if events is None:
+        return None
+    try:
         active = {
             event.get("attributionSkill")
             for event in events[-WINDOW_EVENTS:]
@@ -738,6 +748,12 @@ def is_human_prose(event):
         return False
     text = "".join(str(block.get("text", "")) for block in blocks).lstrip()
     return bool(text) and not text.startswith(NOT_A_HUMAN_TURN)
+
+
+def deliver_awaiting_confirmation(transcript_path):
+    """True when /deliver was invoked in the window but nobody has answered since."""
+    window = (read_events(transcript_path) or [])[-DELIVER_WINDOW_EVENTS:]
+    return any(invokes_deliver(event) for event in window) and not deliver_confirmed(window)
 
 
 def deliver_confirmed(events):
@@ -928,6 +944,21 @@ def main():
     blocked = sorted(s for s in set(gated) if not (SKILLS_FOR_SUBCOMMAND[s] & active))
     if not blocked:
         sys.exit(0)
+
+    # An unconfirmed /deliver needs a question, not another load: telling the model it is
+    # outside the skill sends it hunting for a skill loader while the user waits.
+    if deliver_awaiting_confirmation(transcript_path):
+        awaiting = [sub for sub in blocked if DELIVER_SKILL in SKILLS_FOR_SUBCOMMAND[sub]]
+        blocked = [sub for sub in blocked if sub not in awaiting]
+        for sub in awaiting:
+            print(
+                f"`{sub}` is blocked: /deliver is loaded, but the user has not confirmed since its "
+                "latest invocation. Ask for the confirmation the skill requires and retry after "
+                "the answer. An answer given before this invocation does not count.",
+                file=sys.stderr,
+            )
+        if not blocked:
+            sys.exit(2)
 
     for sub in blocked:
         skills = " or ".join(f"/{s}" for s in sorted(SKILLS_FOR_SUBCOMMAND[sub]))

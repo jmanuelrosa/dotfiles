@@ -137,6 +137,22 @@ def test_a_model_invoked_deliver_without_an_answer_is_blocked(gate):
     assert gate([typed("done?"), skill_tool(), skill_body(), assistant_turn()]).returncode == BLOCK
 
 
+def test_an_unconfirmed_deliver_asks_for_the_answer_instead_of_a_reload(gate):
+    """Given a loaded but unconfirmed /deliver, When apply.py runs, Then the refusal asks for the confirmation."""
+    result = gate([typed("done?"), skill_tool(), skill_body(), assistant_turn()])
+    assert result.returncode == BLOCK
+    assert "has not confirmed" in result.stderr
+    assert "is blocked outside" not in result.stderr
+
+
+def test_an_answer_before_a_reinvoked_deliver_still_asks_for_a_new_one(gate):
+    """Given a Go before the latest /deliver, When a plain push runs, Then the refusal asks for a fresh confirmation."""
+    events = [skill_tool(), skill_body(), asked(), answered(), skill_tool(), skill_body(), assistant_turn()]
+    result = gate(events, "git push -u origin feature/x")
+    assert result.returncode == BLOCK
+    assert "has not confirmed" in result.stderr
+
+
 def test_a_model_invoked_deliver_after_an_answered_question_is_allowed(gate):
     """Given a model loaded /deliver and the user answered its gate, When apply.py runs, Then it is allowed."""
     assert gate([skill_tool(), skill_body(), asked(), answered(), assistant_turn()]).returncode == ALLOW
