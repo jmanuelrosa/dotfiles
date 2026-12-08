@@ -10,6 +10,8 @@
 # `claude_if` is Claude's per-hook permission-rule filter, one entry per rule.
 # A `rewrite` hook changes the command instead of refusing it: `exec` is what runs, and
 # `requires_env` is the opt-in that must be non-empty for it to run at all.
+# `on_failure = "block"` makes Claude refuse the call when the gate itself crashes or times out;
+# without it a broken gate lets everything through. Pi and Codex do not read it.
 
 # Codex is left off the gates that read what it cannot give them: em-dash-gate reads a
 # Write/Edit payload where Codex sends an apply_patch one, and the rtk rewrite speaks
@@ -23,6 +25,7 @@ id = "git-skill-gate"
 event = "pre_tool"
 tools = ["bash"]
 script = "git-skill-gate.sh"
+on_failure = "block"
 codex_args = ["--skip-skill-route"]
 harnesses = ["claude", "pi", "codex"]
 
@@ -34,6 +37,7 @@ id = "cloud-readonly-gate"
 event = "pre_tool"
 tools = ["bash"]
 script = "cloud-readonly-gate.sh"
+on_failure = "block"
 harnesses = ["claude", "pi", "codex"]
 
 # gh, glab, ntn, bru and acli. No claude_if, like the cloud gate: a call chained after
@@ -44,6 +48,7 @@ id = "cli-egress-gate"
 event = "pre_tool"
 tools = ["bash"]
 script = "cli-egress-gate.sh"
+on_failure = "block"
 harnesses = ["claude", "pi", "codex"]
 
 # WebFetch and WebSearch are allowlisted and never pass the sandbox's domain allowlist,
@@ -54,6 +59,7 @@ id = "web-egress-gate"
 event = "pre_tool"
 tools = ["web_fetch", "web_search"]
 script = "web-egress-gate.sh"
+on_failure = "block"
 harnesses = ["claude"]
 
 # An agent whose frontmatter carries `dispatched-by:` is spawned only from a parent it names.
@@ -146,7 +152,7 @@ timeout = 10
 harnesses = ["claude", "pi"]
 
 # herdr's sidebar names what a blocked Claude waits on: the tool behind a permission prompt,
-# or `input` for a question. Stop clears it once per turn. Claude only: pi reports its sidebar
+# or `input` for a question. Stop clears it once per turn, and Interrupt when the turn is cut short. Claude only: pi reports its sidebar
 # tokens from its footer, and herdr's own pi extension sees pi's confirm dialogs.
 [[hook]]
 id = "herdr-sidebar-permission"
@@ -165,6 +171,13 @@ harnesses = ["claude"]
 [[hook]]
 id = "herdr-sidebar-stop"
 event = "stop"
+script = "herdr-sidebar.sh"
+timeout = 5
+harnesses = ["claude"]
+
+[[hook]]
+id = "herdr-sidebar-interrupt"
+event = "interrupt"
 script = "herdr-sidebar.sh"
 timeout = 5
 harnesses = ["claude"]

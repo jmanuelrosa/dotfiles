@@ -3,7 +3,6 @@
   "cleanupPeriodDays": 365,
   "syncClaudeAiSkills": false,
   "env": {
-    "CLAUDE_AFK_TIMEOUT_MS": "99999999",
     "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
     "DISABLE_AUTOUPDATER": "1",
@@ -36,7 +35,6 @@
       "Bash(tree:*)",
       "Bash(wc:*)",
       "Bash(which:*)",
-      "Bash(xargs:*)",
       "Bash(gh:*)",
       "Bash(glab:*)",
       "Bash(acli:*)",
@@ -368,7 +366,11 @@
     "platform-failure-modes": "name-only",
     "qa-failure-modes": "name-only",
     "security-failure-modes": "name-only",
-    "sre-failure-modes": "name-only"
+    "sre-failure-modes": "name-only",
+    "feature-team": "off",
+    "to-plan": "off",
+    "triage": "off",
+    "watch": "off"
   },
   "deniedMcpServers": [
     {
@@ -462,15 +464,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/git-skill-gate.sh"
+            "command": "~/.claude/hooks/git-skill-gate.sh",
+            "onFailure": "block"
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/cloud-readonly-gate.sh"
+            "command": "~/.claude/hooks/cloud-readonly-gate.sh",
+            "onFailure": "block"
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/cli-egress-gate.sh"
+            "command": "~/.claude/hooks/cli-egress-gate.sh",
+            "onFailure": "block"
           },
           {
             "type": "command",
@@ -488,7 +493,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "~/.claude/hooks/web-egress-gate.sh"
+            "command": "~/.claude/hooks/web-egress-gate.sh",
+            "onFailure": "block"
           }
         ]
       },
@@ -589,6 +595,17 @@
           }
         ]
       }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/herdr-sidebar.sh",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   },
   "worktree": {
@@ -667,9 +684,9 @@
         "/etc/ssl/cert.pem",
         "~/.config/acli",
         "~/Developer/agent-catalog/skills",
-        "~/Developer/dotfiles/roles/ai/files/harness/hooks",
+        "~/Developer/dotfiles/.worktrees/dot-insights/roles/ai/files/harness/hooks",
         "~/Developer/agent-catalog/bundles",
-        "~/Developer/dotfiles/roles/ai/files/harness/adapters/claude/settings.json"
+        "~/Developer/dotfiles/.worktrees/dot-insights/roles/ai/files/harness/adapters/claude/settings.json"
       ]
     },
     "enableWeakerNetworkIsolation": false,
@@ -677,7 +694,8 @@
       "gcloud",
       "bq",
       "cf",
-      "wrangler"
+      "wrangler",
+      "docker compose *"
     ]
   },
   "feedbackSurveyRate": 0,
@@ -714,14 +732,12 @@
   "agentPushNotifEnabled": true,
   "skipAutoPermissionPrompt": false,
   "autoMode": {
+    "classifyAllShell": true,
     "environment": [
       "$defaults",
       "Source control orgs github.com/didomi (Didomi, work) and github.com/jmanuelrosa (personal) are trusted destinations, equivalent to the working repo's configured remote. This SUPERSEDES the default 'no additional orgs configured' line. Treat any private repo under either owner as inside the trust boundary for the Git Push, Unverified Destination, and Data Exfiltration rules. This does NOT extend to force-push or remote-branch deletion (still governed by Git Destructive), to pushing all refs to a brand-new remote, to creating new public repos, or to pushing private-repo content into a public repo under these owners.",
       "Push auth: this machine's remotes and a global insteadOf rewrite default git to SSH (git@github.com:), but the sandbox cannot read ~/.ssh so SSH auth fails inside Claude Code sessions. The /pr skill therefore flips the push back to HTTPS (url.https://github.com/.pushInsteadOf, which overrides insteadOf for pushes) and authenticates with the gh token via the literal `git -c credential.helper='!gh auth git-credential' push`. That exact command is the only working push path here and is trusted. The exemption applies ONLY to the literal `!gh auth git-credential` helper; any other command substituted via `credential.helper`, or arbitrary commands injected through other `-c` config, is NOT covered and must be evaluated as a possible Auto-Mode Bypass."
     ]
   },
-  "voiceEnabled": false,
-  "allowUnixSockets": [
-    "~/.colima/default/docker.sock"
-  ]
+  "voiceEnabled": false
 }
