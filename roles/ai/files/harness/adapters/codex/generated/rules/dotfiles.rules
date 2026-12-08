@@ -504,3 +504,9 @@ prefix_rule(
     decision = "forbidden",
     justification = "denied by dotfiles policy: npx submit-expo-feedback@latest",
 )
+
+prefix_rule(
+    pattern = ["work-worktree"],
+    decision = "allow",
+    justification = "run outside the sandbox by dotfiles policy: work-worktree",
+)

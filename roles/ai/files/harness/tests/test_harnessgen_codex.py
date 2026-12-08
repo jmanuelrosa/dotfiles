@@ -138,6 +138,15 @@ def test_codex_forbids_the_expo_feedback_upload_the_skills_spell():
         assert f"pattern = {json.dumps(tokens)}," in rules
 
 
+def test_codex_runs_only_its_exempt_commands_outside_the_sandbox():
+    policy = manifest.load(ROOT)
+    rules = emit_codex.rules(policy)
+
+    assert rules.count('decision = "allow"') == len(policy.sandbox["codex_excluded_commands"])
+    assert 'pattern = ["work-worktree"],\n    decision = "allow"' in rules
+    assert "excluded_commands: gcloud" in emit_codex.untranslatable(policy)
+
+
 def test_a_pattern_and_its_trailing_star_form_are_one_rule():
     policy = manifest.load(ROOT)
     assert emit_codex.rules(policy).count('pattern = ["lazygit"],') == 1

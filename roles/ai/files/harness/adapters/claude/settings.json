@@ -695,6 +695,7 @@
       "bq",
       "cf",
       "wrangler",
+      "work-worktree",
       "docker compose *"
     ]
   },

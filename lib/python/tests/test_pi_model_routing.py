@@ -217,7 +217,9 @@ def test_bundle_agents_use_workload_routes():
             "pm-red-team", "qa-staff-engineer", "seo-staff-engineer", "sre-staff-engineer",
             "strategy-checker", "user-evidence-researcher",
         },
-        "sonnet": {"ac-writer", "adr-scribe", "competitive-researcher", "market-sizer"},
+        "sonnet": {
+            "acceptance-checker", "ac-writer", "adr-scribe", "competitive-researcher", "market-sizer",
+        },
         "fable": {"security-staff-engineer"},
     }
     expected = {name: model for model, names in groups.items() for name in names}
