@@ -21,4 +21,4 @@ Inside a Herdr session it also opens the worktree as a Herdr workspace labelled 
 
 `remove` accepts a branch name or path, and inside a Herdr session also closes its workspace unless `--no-herdr` is passed.
 `--force` permits Git to remove a dirty worktree, so inspect local changes first.
-Run `wt --help` for the full argument descriptions.
+Run `wt --help` for an overview and `wt <command> --help` (or `wt help <command>`) for a command's options.

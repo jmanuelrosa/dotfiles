@@ -2,6 +2,11 @@ function wt --description "Git worktree workflow helper: add, list, remove, prun
     set -l sub $argv[1]
     set -l rest $argv[2..-1]
 
+    if contains -- $sub add a list ls l remove rm r prune p; and contains -- $rest[1] -h --help
+        _wt_help $sub
+        return 0
+    end
+
     switch $sub
         case add a
             _wt_add $rest
@@ -12,7 +17,7 @@ function wt --description "Git worktree workflow helper: add, list, remove, prun
         case prune p
             git worktree prune $rest
         case '' help -h --help
-            _wt_help
+            _wt_help $rest[1]
         case '*'
             _ui err "wt: unknown subcommand '$sub'"
             _wt_help >&2
@@ -20,36 +25,114 @@ function wt --description "Git worktree workflow helper: add, list, remove, prun
     end
 end
 
-function _wt_help
-    echo "Usage: wt <subcommand> [args...]"
+function _wt_help --argument-names topic
+    switch "$topic"
+        case add a
+            _wt_help_add
+        case list ls l
+            _wt_help_list
+        case remove rm r
+            _wt_help_remove
+        case prune p
+            _wt_help_prune
+        case ''
+            _wt_help_overview
+        case '*'
+            _ui err "wt help: unknown subcommand '$topic'"
+            _wt_help_overview >&2
+            return 1
+    end
+end
+
+function _wt_help_overview
+    echo "Usage: wt <command> [options] [args]"
     echo ""
-    echo "Subcommands:"
-    echo "  add [-b <branch>] [--no-herdr] [-f/--focus] [-n/--nested] <dir>"
-    echo "                           Create worktree at sibling dir <dir>. Branch defaults"
-    echo "                           to <dir>; pass -b/--branch to override (created from"
-    echo "                           develop > main > master). Copies root/nested .env* files"
-    echo "                           and .vscode/.claude/.agents from the main checkout,"
-    echo "                           skipping Git metadata, dependencies, and .claude/worktrees/."
-    echo "                           Copies kura.json when the branch does not track one, then"
-    echo "                           runs kura converge to install the same skills, agents and"
-    echo "                           bundles as the main checkout."
-    echo "                           Installs deps from lockfile (frozen) if present."
-    echo "                           Inside a herdr session it also opens the worktree as a"
-    echo "                           workspace; pass --no-herdr to skip. Pass -f/--focus to move to"
-    echo "                           the new worktree (cd, and focus the herdr workspace);"
-    echo "                           without it the worktree is created in the background."
-    echo "                           Writes .pi/sandbox.json so pi's sandbox can write the"
-    echo "                           repo's git common dir, which a linked worktree keeps"
-    echo "                           outside its own directory."
-    echo "                           Pass -n/--nested to create it at .worktrees/<dir> inside"
-    echo "                           the main checkout instead, from the fetched origin default"
-    echo "                           branch with no upstream, and register the repo for the"
-    echo "                           worktree-cleanup hook."
-    echo "  list                     List all worktrees"
-    echo "  remove [--no-herdr] [-f/--force] <name>"
-    echo "                           Remove a worktree (by branch name or path). Inside a herdr"
-    echo "                           session it also closes its workspace; pass --no-herdr to skip."
-    echo "  prune                    Prune stale worktree metadata"
+    echo "Create and remove git worktrees that are ready to work in: env files, editor and"
+    echo "agent config, and dependencies come along. Opens a herdr workspace when run in herdr."
+    echo ""
+    echo "Commands:"
+    echo "  add, a <dir>          Create a worktree at ../<dir> on a branch named <dir>"
+    echo "  list, ls, l           List this repo's worktrees"
+    echo "  remove, rm, r <name>  Remove a worktree by branch name or path (keeps the branch)"
+    echo "  prune, p              Forget worktrees whose directory was deleted by hand"
+    echo "  help [command]        Show this help, or a command's options"
+    echo ""
+    echo "Run 'wt <command> --help' for a command's options."
+    echo ""
+    echo "Examples:"
+    echo "  wt add my-feature             ../my-feature on branch my-feature"
+    echo "  wt add -f -b fix/login login  ../login on branch fix/login, then cd into it"
+    echo "  wt add -n PROJ-123            .worktrees/PROJ-123 inside this repo"
+    echo "  wt rm my-feature              remove the worktree of branch my-feature"
+end
+
+function _wt_help_add
+    echo "Usage: wt add [options] <dir>"
+    echo ""
+    echo "Create a worktree beside the main checkout, at ../<dir>, on a branch named <dir>."
+    echo "<dir> is a directory name, not a path."
+    echo "Aliases: a"
+    echo ""
+    echo "Options:"
+    echo "  -b, --branch <name>  Name the branch <name> instead of <dir>"
+    echo "  -f, --focus          cd into the new worktree when done, and focus its herdr"
+    echo "                       workspace. Without it you stay in the current directory"
+    echo "  -n, --nested         Create it at .worktrees/<dir> inside the main checkout"
+    echo "                       instead, for throwaway ticket work: the branch starts from"
+    echo "                       a fresh fetch of origin's default branch, has no upstream,"
+    echo "                       and the worktree-cleanup hook removes the worktree once the"
+    echo "                       branch has landed"
+    echo "      --no-herdr       Do not open a herdr workspace for it"
+    echo "  -h, --help           Show this help"
+    echo ""
+    echo "Which branch is used:"
+    echo "  1. The branch exists locally: check it out"
+    echo "  2. origin/<branch> exists: create the branch tracking it"
+    echo "  3. Otherwise: create it from the default branch (origin/HEAD, else develop,"
+    echo "     main or master, else the current commit)"
+    echo ""
+    echo "What the new worktree gets from the main checkout:"
+    echo "  - Every .env* file, at the same relative path"
+    echo "  - .vscode/, .claude/ and .agents/ (without .claude/worktrees/)"
+    echo "  - kura.json when the branch has none, then 'kura converge' installs the same"
+    echo "    skills, agents and bundles"
+    echo "  - Dependencies from the lockfile (pnpm, bun, npm or yarn), frozen"
+    echo "  - .pi/sandbox.json, so pi's sandbox can write the repo's shared .git directory"
+    echo ""
+    echo "Examples:"
+    echo "  wt add my-feature"
+    echo "  wt add -f -b fix/login login"
+    echo "  wt add -n PROJ-123"
+end
+
+function _wt_help_list
+    echo "Usage: wt list"
+    echo ""
+    echo "List this repo's worktrees with their path, commit and branch."
+    echo "Aliases: ls, l"
+end
+
+function _wt_help_remove
+    echo "Usage: wt remove [options] <name>"
+    echo ""
+    echo "Remove a worktree. <name> is its branch name or its path."
+    echo "The branch itself is kept; delete it with 'git branch -d <branch>'."
+    echo "Aliases: rm, r"
+    echo ""
+    echo "Options:"
+    echo "  -f, --force     Remove it even with uncommitted or untracked changes, which"
+    echo "                  are lost. Not the same as -f (--focus) in 'wt add'"
+    echo "      --no-herdr  Leave its herdr workspace open"
+    echo "  -h, --help      Show this help"
+end
+
+function _wt_help_prune
+    echo "Usage: wt prune [git worktree prune options]"
+    echo ""
+    echo "Forget worktrees whose directory no longer exists, so git stops listing them and"
+    echo "frees their branches. Other options go to 'git worktree prune', for example:"
+    echo "  wt prune --dry-run --verbose"
+    echo "Aliases: p"
 end
 
 function _wt_in_herdr
@@ -111,12 +194,15 @@ end
 
 function _wt_add
     argparse 'b/branch=' no-herdr f/focus n/nested -- $argv
-    or return 1
+    or begin
+        echo "Run 'wt add --help' for the options." >&2
+        return 1
+    end
 
     set -l dir $argv[1]
     if test -z "$dir"
         _ui err "wt add: missing directory name"
-        echo "Usage: wt add [-b <branch>] [--no-herdr] [-f/--focus] [-n/--nested] <dir>" >&2
+        echo "Usage: wt add [options] <dir>  (run 'wt add --help' for the options)" >&2
         return 1
     end
 
@@ -259,11 +345,15 @@ end
 
 function _wt_remove
     argparse f/force no-herdr -- $argv
-    or return 1
+    or begin
+        echo "Run 'wt remove --help' for the options." >&2
+        return 1
+    end
 
     set -l target $argv[1]
     if test -z "$target"
         _ui err "wt remove: missing worktree name or path"
+        echo "Usage: wt remove [options] <name>  (run 'wt remove --help' for the options)" >&2
         return 1
     end
 
