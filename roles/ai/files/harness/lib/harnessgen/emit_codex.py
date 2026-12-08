@@ -61,12 +61,13 @@ def prefix(pattern):
     return tokens
 
 
-def rule(tokens, source):
+def rule(tokens, source, decision="forbidden"):
+    verb = "denied" if decision == "forbidden" else "run outside the sandbox"
     return (
         "prefix_rule(\n"
         f"    pattern = {json.dumps(tokens)},\n"
-        '    decision = "forbidden",\n'
-        f"    justification = {json.dumps(f'denied by dotfiles policy: {source}')},\n"
+        f'    decision = "{decision}",\n'
+        f"    justification = {json.dumps(f'{verb} by dotfiles policy: {source}')},\n"
         ")\n"
     )
 
@@ -80,6 +81,8 @@ def rules(manifest):
             continue
         seen.add(tuple(tokens))
         out.append("\n" + rule(tokens, pattern))
+    for command in manifest.sandbox["codex_excluded_commands"]:
+        out.append("\n" + rule([command], command, decision="allow"))
     return "".join(out)
 
 
@@ -119,6 +122,11 @@ def untranslatable(manifest):
     kept = set(workspace_write(sandbox)["writable_roots"])
     return [
         *(f"commands.deny: {p}" for p in permissions["commands"]["deny"] if prefix(p) is None),
+        *(
+            f"excluded_commands: {c}"
+            for c in sandbox["excluded_commands"]
+            if c not in sandbox["codex_excluded_commands"]
+        ),
         *(f"paths.{kind}: {p}" for kind, patterns in permissions["paths"].items() for p in patterns),
         *(f"mcp.deny: {server}" for server in permissions["mcp"]["deny"]),
         *(f"tools.{kind}: {tool}" for kind, tools in permissions["tools"].items() for tool in tools),
