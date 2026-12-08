@@ -58,8 +58,8 @@ AI_SCRIPTS:
 # rollback are the same two-line edit in opposite directions.
 KURA:
   repository: https://github.com/jmanuelrosa/kura
-  release: v0.11.0
-  checksum: sha256:e78a4807fc8697c7c133197a17283d94921bf5d02fc10286bb533ba24e711ede
+  release: v0.12.0
+  checksum: sha256:fccc641ae85e2919bb3fc267fd57612560397fca6fd750b585b4fa26c9d24a4c
 
 # The skills, agents and bundles kura installs. A working copy rather than a release:
 # `kura update` rewrites the registry and swaps skill directories in place, so changes
