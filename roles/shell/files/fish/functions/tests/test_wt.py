@@ -139,7 +139,7 @@ def test_copies_project_skills_and_converges_in_new_worktree(worktree, directory
     assert converge_log.read_text().splitlines() == [str(target), "converge", "--quiet"]
 
 
-def test_excludes_claude_worktrees(worktree):
+def test_excludes_claude_worktrees_and_local_settings(worktree):
     source, _, add = worktree
     files = {
         ".claude/worktrees/old checkout/.env.example": "SOURCE=old-worktree\n",
@@ -156,8 +156,9 @@ def test_excludes_claude_worktrees(worktree):
     target, _ = add()
 
     assert not (target / ".claude/worktrees").exists()
+    assert not (target / ".claude/settings.local.json").exists()
     for relative, content in files.items():
-        if not relative.startswith(".claude/worktrees/"):
+        if not relative.startswith(".claude/worktrees/") and relative != ".claude/settings.local.json":
             assert (target / relative).read_text() == content
 
 
