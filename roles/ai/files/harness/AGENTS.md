@@ -40,6 +40,7 @@ This applies to terminal snippets and manual handoffs, not to the agent's tool e
 - Existing repository and vendor scripts keep their declared interpreter; a Fish-compatible command can invoke a script written in another language without translating it.
 - Do not create Fish scripts or introduce a Fish dependency merely because the user runs Fish.
 - In commands shared for the user's terminal, account for aliases that shadow system tools: `grep` is `rg`, `cat` and `less` are `bat`, `find` is `fd --hidden --follow --no-ignore` (plus excludes), `rm` is `rm -i`, `shutdown` is `sudo shutdown now`. Write the command for the real tool (`rg`, `fd`) or bypass the alias with `command grep ...`.
+- A worktree command handed to the user uses `wt add` (with `--nested` for a ticket worktree), never `work-worktree`: that name runs plain git for agents and skips the env files, agent config and dependencies `wt` sets up.
 
 Do not assume a non-interactive tool loads the user's interactive aliases or functions.
 
