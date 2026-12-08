@@ -5,6 +5,7 @@
     "bq",
     "cf",
     "wrangler",
+    "work-worktree",
     "docker compose *"
   ],
   "permissionPromptTimeoutSeconds": 120,
