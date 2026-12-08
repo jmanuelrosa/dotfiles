@@ -20,11 +20,15 @@ const excludedCommands: string[] = JSON.parse(readFileSync(CONFIG_PATH, "utf8"))
 const ENV_PATH = join(ADAPTER_DIR, "generated", "env.json");
 const sharedEnv: Record<string, string> = JSON.parse(readFileSync(ENV_PATH, "utf8"));
 
-// Guardrails may have already rewritten the call through rtk, which must not cost an exempted
-// CLI its exemption.
+// An entry is an executable name or Claude's `<prefix> *` form, matched word by word so one list
+// means the same call in both harnesses. Guardrails may have already rewritten the call through
+// rtk, which must not cost an exempted CLI its exemption.
 function isExcludedCommand(command: string): boolean {
-  const executable = /^[ \t]*(?:rtk[ \t]+)?([a-z][a-z0-9-]*)(?:[ \t]|$)/.exec(command)?.[1];
-  return executable !== undefined && excludedCommands.includes(executable) && !/[;&|<>`$\\\r\n()]/.test(command);
+  if (/[;&|<>`$\\\r\n()]/.test(command)) return false;
+  const words = command.split(/[ \t]+/).filter(Boolean);
+  if (words[0] === "rtk") words.shift();
+  return excludedCommands.some((entry) =>
+    entry.replace(/ \*$/, "").split(" ").every((word, index) => words[index] === word));
 }
 
 export default async function (pi: ExtensionAPI) {

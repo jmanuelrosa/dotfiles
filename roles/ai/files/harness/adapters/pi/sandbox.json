@@ -4,7 +4,8 @@
     "gcloud",
     "bq",
     "cf",
-    "wrangler"
+    "wrangler",
+    "docker compose *"
   ],
   "permissionPromptTimeoutSeconds": 120,
   "permissionPromptMaxAttempts": 2,
@@ -56,9 +57,9 @@
       "/etc/ssl/cert.pem",
       "~/.config/acli",
       "~/Developer/agent-catalog/skills",
-      "~/Developer/dotfiles/roles/ai/files/harness/hooks",
+      "~/Developer/dotfiles/.worktrees/dot-insights/roles/ai/files/harness/hooks",
       "~/Developer/agent-catalog/bundles",
-      "~/Developer/dotfiles/roles/ai/files/harness/adapters/claude/settings.json",
+      "~/Developer/dotfiles/.worktrees/dot-insights/roles/ai/files/harness/adapters/claude/settings.json",
       "~/.pi/agent/npm/node_modules/pi-ask-user/skills/ask-user"
     ],
     "denyRead": [
