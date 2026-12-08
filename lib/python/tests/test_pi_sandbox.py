@@ -150,8 +150,8 @@ def test_pi_sandbox_is_declared_in_the_packages_pi_loads():
     assert {"source": "npm:pi-sandbox", "extensions": []} in packages
 
 
-def test_only_the_requested_cloud_commands_are_exempted():
-    assert pi_sandbox()["excludedCommands"] == ["gcloud", "bq", "cf", "wrangler"]
+def test_only_the_requested_commands_are_exempted():
+    assert pi_sandbox()["excludedCommands"] == ["gcloud", "bq", "cf", "wrangler", "docker compose *"]
 
 
 def test_the_role_links_the_sandbox_config_into_place():

@@ -8,6 +8,12 @@ PROFILE ?= personal
 HARNESS ?= roles/ai/files/harness
 HARNESS_BUILD = uv run --no-project python $(HARNESS)/bin/harness-build
 
+# Rendered files name the main checkout's harness path, as bin/prepush and CI do, so a
+# worktree renders and checks the same bytes the main checkout would.
+HARNESS_MAIN := $(patsubst %/.git,%,$(shell git rev-parse --path-format=absolute --git-common-dir 2>/dev/null))
+HARNESS_RENDER_ROOT ?= $(patsubst $(HOME)/%,~/%,$(HARNESS_MAIN)/$(HARNESS))
+export HARNESS_RENDER_ROOT
+
 # Test deps are resolved per-run by uv, so there is no venv to create or refresh.
 PYTEST = uv run --with pytest --with pyyaml pytest
 

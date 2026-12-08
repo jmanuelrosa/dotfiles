@@ -16,6 +16,7 @@ EVENTS = {
     "prompt_submit": "UserPromptSubmit",
     "permission_request": "PermissionRequest",
     "notification": "Notification",
+    "interrupt": "Interrupt",
 }
 TOOLS = {
     "bash": "Bash",
@@ -126,9 +127,10 @@ def hook_entries(hook, hooks_dir):
     """One Claude entry per `claude_if` rule, since an entry takes a single `if`."""
     command = hook_command(hook, hooks_dir)
     timeout = {"timeout": hook["timeout"]} if "timeout" in hook else {}
+    on_failure = {"onFailure": hook["on_failure"]} if "on_failure" in hook else {}
     rules = hook.get("claude_if") or [None]
     return [
-        {"type": "command", "command": command, **({"if": rule} if rule else {}), **timeout}
+        {"type": "command", "command": command, **({"if": rule} if rule else {}), **timeout, **on_failure}
         for rule in rules
     ]
 

@@ -9,7 +9,7 @@ behind those tokens, reached four ways:
 
     statusline.sh imports it      each Claude turn: branch, context, ticket, PR poll, usage
     herdr-sidebar.sh report       pi's footer, whenever its branch or context reading moves
-    herdr-sidebar.sh [hook]       Claude's PermissionRequest, Notification and Stop hooks
+    herdr-sidebar.sh [hook]       Claude's PermissionRequest, Notification, Stop and Interrupt hooks
     herdr-sidebar.sh pr / usage   the detached PR poll, and herdr's tab bar command
 
 Every path is best effort and silent. A status line and a hook both run on the agent's hot
@@ -413,7 +413,7 @@ def hook(payload):
         reason = payload.get("tool_name")
     elif event == "Notification" and payload.get("notification_type") in INPUT_NOTIFICATIONS:
         reason = _text(WAITING, "input")
-    elif event == "Stop":
+    elif event in ("Stop", "Interrupt"):
         reason = None
     else:
         return

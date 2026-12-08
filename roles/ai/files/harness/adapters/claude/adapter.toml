@@ -10,7 +10,8 @@ mcp_state = "~/.claude/.harness-mcp-owned.json"
 # Shared servers Claude reaches another way. Slack refuses dynamic client registration, which a bare
 # HTTP entry relies on, and the claude.ai Slack connector the policy allows already covers it.
 # Notion goes through the `ntn` CLI, and a denied server still loads its instructions at startup.
-mcp_exclude = ["notion", "slack"]
+# The claude.ai Figma connector covers both Figma accounts.
+mcp_exclude = ["notion", "slack", "figma-personal", "figma-work"]
 
 [sandbox]
 enabled = true
@@ -54,6 +55,11 @@ simplify = "user-invocable-only"
 steward = "user-invocable-only"
 # Built-in skill for a GitHub App policy file no project here uses.
 claude-approvals = "off"
+# Deprecated in the catalog with no replacement, still global until removed there.
+feature-team = "off"
+to-plan = "off"
+triage = "off"
+watch = "off"
 # Named by the staff-engineer seats that load them, so the description buys nothing in every
 # other session. Not dependency_only in the catalog, which would also refuse `kura add owasp`.
 owasp = "name-only"

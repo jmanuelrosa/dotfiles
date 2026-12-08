@@ -88,7 +88,7 @@ export default function (pi) {
     binary_dir.mkdir()
     commands = json.loads((PI / "sandbox.json").read_text())["excludedCommands"]
     shell = shutil.which("bash")
-    for command in commands:
+    for command in {entry.split()[0] for entry in commands}:
         binary = binary_dir / command
         binary.write_text(f"#!{shell}\nprintf native-{command}")
         binary.chmod(0o755)
@@ -106,6 +106,11 @@ for (const command of ["gcloud projects list", "  gcloud compute instances list"
   const result = await bash.execute("test", { command }, undefined, undefined, ctx);
   assert.match(result.content[0].text, /native-(gcloud|bq)/);
 }
+for (const command of ["docker compose up -d", "rtk docker compose ps"]) {
+  assert.equal(await toolCall(call(command), ctx), undefined, command);
+  assert.equal(await userBash({ command }, ctx), undefined, command);
+}
+assert.match((await bash.execute("test", { command: "docker compose ps" }, undefined, undefined, ctx)).content[0].text, /native-docker/);
 for (const command of ["rtk gcloud projects list", "rtk bq ls"]) {
   assert.equal(await toolCall(call(command), ctx), undefined);
   assert.equal(await userBash({ command }, ctx), undefined);
@@ -118,7 +123,9 @@ for (const command of ["echo hello", "aws s3 ls", "gsutil ls", "gcloudish projec
                        "gcloud projects list\\necho hello", "gcloud projects list $(echo x)",
                        "gcloud projects list `echo x`", "gcloud projects list --project=$PROJECT",
                        "gcloud projects list \\\\; echo hello", "bq ls || echo hello",
-                       "gcloud\\u00a0projects list", "gcloud projects list (echo hello)"]) {
+                       "gcloud\\u00a0projects list", "gcloud projects list (echo hello)",
+                       "docker run alpine", "docker", "docker composer up", "docker-compose up",
+                       "docker compose up && rm -rf x", "docker --context x compose up"]) {
   assert.equal((await toolCall(call(command), ctx)).block, true, command);
   assert.equal((await userBash({ command }, ctx)).result.output, "sandboxed", command);
   const result = await bash.execute("test", { command }, undefined, undefined, ctx);
