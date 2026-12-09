@@ -77,6 +77,15 @@ def test_gitconfig_is_readable_without_exposing_ssh_keys_or_allowing_config_edit
     assert "Read(~/.git-credentials)" in permissions["deny"]
 
 
+def test_every_workspace_directory_is_an_additional_directory_the_sandbox_lets_the_shell_write():
+    policy = manifest.load(ROOT)
+    workspace = policy.permissions["paths"]["workspace"]
+    assert workspace
+    assert emit_claude.permissions(policy.permissions)["additionalDirectories"] == workspace
+    allow_write = emit_claude.sandbox(policy.sandbox, policy.adapter("claude")["sandbox"])["filesystem"]["allowWrite"]
+    assert all(directory in allow_write for directory in workspace)
+
+
 @pytest.mark.skipif(not manifest.catalog_root().is_dir(), reason="no agent catalog")
 def test_the_owned_keys_are_the_ones_the_adapter_header_names():
     header = (ROOT / "adapters/claude/adapter.toml").read_text().split("\n\n", 1)[0]

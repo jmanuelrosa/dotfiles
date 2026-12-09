@@ -83,6 +83,7 @@ def permissions(policy):
             *(deny_command_rule(p) for p in commands["deny"]),
             *(mcp_rule(s) for s in policy["mcp"]["deny"]),
         ],
+        "additionalDirectories": list(paths["workspace"]),
     }
 
 

@@ -314,6 +314,12 @@ allow_edit = [
   "**/.env.sample",
   "**/.env.example",
 ]
+# Directories every session treats as its own workspace, so an agent edits there without
+# a prompt from whichever repo or worktree it started in, symlinks included. The sandbox
+# still fences the shell, so each one must also be in sandbox.toml's allow_write.
+workspace = [
+  "~/Developer/brain",
+]
 
 [tools]
 allow = [

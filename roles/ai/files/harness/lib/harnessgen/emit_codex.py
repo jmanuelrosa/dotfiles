@@ -127,7 +127,13 @@ def untranslatable(manifest):
             for c in sandbox["excluded_commands"]
             if c not in sandbox["codex_excluded_commands"]
         ),
-        *(f"paths.{kind}: {p}" for kind, patterns in permissions["paths"].items() for p in patterns),
+        *(
+            f"paths.{kind}: {p}"
+            for kind, patterns in permissions["paths"].items()
+            for p in patterns
+            # A writable root is all a workspace directory means to Codex.
+            if not (kind == "workspace" and p in kept)
+        ),
         *(f"mcp.deny: {server}" for server in permissions["mcp"]["deny"]),
         *(f"tools.{kind}: {tool}" for kind, tools in permissions["tools"].items() for tool in tools),
         *(f"network.allow_domains: {d}" for d in sandbox["network"]["allow_domains"]),
