@@ -6,7 +6,7 @@ The tooling, code standards and git conventions are agent-neutral and live in `A
 - Attribution is handled by the `attribution` setting in `settings.json`, which is why no `Co-Authored-By` or `🤖 Generated with` line is ever written by hand.
 - Claude Code, the Agent SDK and the Anthropic API belong to the `claude-api` skill and the `claude-code-guide` agent, not to ctx7.
 - Skills are invoked as `/<name>`, so the `commit` skill is `/commit`. The read-only search subagent is `Explore`, and a fresh session is `/clear`.
-- Pass `effort: low` when spawning `Explore` for a search; locating code does not need deep reasoning, and the cheaper run is the point of delegating it.
+- Pass `effort: high` when spawning `Explore` for a search; delegating is for keeping its reading out of the main thread, not for a cheaper run.
 - `em-dash-gate.sh` is the hook that refuses em and en dashes in written files.
 
 ## Plan mode

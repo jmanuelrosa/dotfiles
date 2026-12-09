@@ -19,7 +19,7 @@ If a CLI is missing or auth-broken, say so; don't silently fall back.
 | Notion | `ntn` |
 | Library / framework / SDK / API / CLI / cloud service docs | `bunx ctx7` |
 
-- IMPORTANT: any question about a library, framework, SDK, API, CLI tool, or cloud service is a docs question. Training data is stale, so fetch current docs BEFORE answering: `bunx ctx7 library <name> "<q>"`, then `bunx ctx7 docs <id> "<q>"` (free anonymous tier; `npx -y ctx7` if bun is missing). Pick the id by benchmark score among high-reputation results, preferring a `/websites/...` vendor docs site over a bare repo, since the repo usually carries a fraction of the snippets. Never the Context7 MCP server, and never WebFetch as the first move. If ctx7 returns no usable match, say so, then fall back to WebSearch/WebFetch.
+- Any question about a library, framework, SDK, API, CLI tool, or cloud service is a docs question. Training data is stale, so fetch current docs before answering: `bunx ctx7 library <name> "<q>"`, then `bunx ctx7 docs <id> "<q>"` (free anonymous tier; `npx -y ctx7` if bun is missing). Pick the id by benchmark score among high-reputation results, preferring a `/websites/...` vendor docs site over a bare repo, since the repo usually carries a fraction of the snippets. Never the Context7 MCP server, and never WebFetch as the first move. If ctx7 returns no usable match, say so, then fall back to WebSearch/WebFetch.
 - A sandboxed ctx7 dies with a causeless `✖ fetch failed`; how each harness exempts it, if at all, is in that harness's adapter. When ctx7 fails to reach the API rather than returning no match, name the failure and fall back to WebSearch/WebFetch, never to training data.
 - Three things take precedence. The domain CLIs above are for *doing* (fetch the ticket, list the PRs) while ctx7 is for *how it works*, so "list my open PRs" is `gh` and "what does `gh pr list --search` accept" is a docs question. For a CLI installed on this machine, `cmd --help` / `man` beats ctx7 on flags and syntax. Claude Code, the Agent SDK and the Anthropic API belong to the `claude-api` skill, not to ctx7.
 - Before proposing an approach that relies on what a vendor platform can do (auth, tokens, permissions, CI, package registries, cloud IAM), check what the vendor shipped after your training cutoff: search its changelog (GitHub's is `github.blog/changelog`) and name what you checked in the proposal. A plan that creates a long-lived token or secret is the strongest signal to look for a built-in alternative first.
@@ -48,7 +48,7 @@ The aliases live in `~/.config/fish/conf.d/aliases/aliases.fish`; read it when a
 
 ## Code standards
 
-- Default to zero comments; prefer explicit names. A comment must earn its place by explaining a non-obvious WHY, never WHAT. Same bar for JSDoc.
+- Match the surrounding code's comment density, naming and idiom, and prefer an explicit name over a comment. A comment you add explains a non-obvious WHY, never WHAT. Same bar for JSDoc.
 - Never reference issue/PR/ticket/ADR numbers in code comments; that context belongs in branch names, PR descriptions, and git blame.
 - No hardcoded values (magic numbers, URLs, tokens, paths); derive them from data or the environment at runtime.
 - Never use em or en dashes in chat. Use a regular hyphen, comma, colon, or parentheses. (A hook catches them in files; conversation is the surface no hook sees.)
@@ -60,7 +60,7 @@ The aliases live in `~/.config/fish/conf.d/aliases/aliases.fish`; read it when a
 
 ## Git
 
-- Commits and pushes go through `deliver`, which runs the `commit` and `pr` skills after one confirmation; either of those two alone is fine when only one step is wanted. Never a raw `git commit` or `git push`.
+- Commits and pushes go through `deliver`, which commits, pushes and opens the PR or MR in one run after one confirmation; the `commit` or `pr` skill alone is fine when only one step is wanted. Never a raw `git commit` or `git push`.
 - Branch names follow `<type>/<slug>` or `<type>/<TICKET>-<slug>` using the Conventional Branch set (`feature`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `style`, `revert`); create with `git switch -c`, never `git checkout -b`. `<TICKET>` is a Jira key (`PROJ-123`) or a GitHub issue (`gh-456`); `s-task <ref>` scaffolds either from the issue itself, auto-detecting the provider. If an existing branch doesn't follow this convention, don't derive commit types or PR titles from its name: stop and ask the user.
 
 ## Context hygiene
@@ -74,7 +74,7 @@ Skipping work to save tokens is the wrong trade every time; the point is to stop
 
 ### Keep reading out of the main thread
 
-- **Send broad searching to a subagent.** A read-only search agent for locating code across unknown files, a general-purpose one for a multi-step hunt. A subagent's reading is discarded when it returns, so the main thread pays only for the conclusion.
+- **Send a broad search to a subagent when it would sweep many unknown files and only the conclusion matters.** A read-only search agent for locating code, a general-purpose one for a multi-step hunt. A subagent's reading is discarded when it returns, so the main thread pays only for the conclusion. For a known file or two, read directly: a subagent would re-read the same bytes and add its own overhead.
 - **Read narrowly when you already know the target.** Use `offset` and `limit` for the part you need instead of pulling a whole large file.
 - **Never re-read a file to confirm an edit landed.** The edit and write tools fail loudly, and the harness tracks file state.
 - **Do not let a command dump its output into the context.** Filter, slice or count at the source (`| head`, `| wc -l`, a `grep` pattern, a `--json` flag with a projection) rather than printing everything and reading past it.
