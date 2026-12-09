@@ -37,6 +37,16 @@ def test_a_push_that_only_deletes_checks_nothing(monkeypatch):
     assert prepush.main() == 0
 
 
+def test_the_hooks_repository_env_does_not_reach_the_checks(monkeypatch):
+    """The catalog checkout and the test suites run git elsewhere; an inherited GIT_DIR aims it here."""
+    monkeypatch.setenv("GIT_DIR", str(REPO / ".git"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(REPO / ".git/index"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"(delete) {NULL} refs/heads/b {rev('HEAD')}\n"))
+    prepush.main()
+    assert "GIT_DIR" not in prepush.os.environ
+    assert "GIT_INDEX_FILE" not in prepush.os.environ
+
+
 def test_one_failing_check_blocks_the_push_and_shows_its_output(monkeypatch, capsys, tmp_path):
     head = rev("HEAD")
     monkeypatch.setattr(sys, "stdin", io.StringIO(f"refs/heads/b {head} refs/heads/b {NULL}\n"))

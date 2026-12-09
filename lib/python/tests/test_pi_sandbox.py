@@ -134,6 +134,28 @@ def test_no_unexpanded_variable_reaches_the_config():
             assert "$" not in pattern, f"{key} carries {pattern}, which pi never expands"
 
 
+def test_a_linked_worktree_can_commit_but_not_plant_code_git_runs_later():
+    """A worktree's index and refs live in the main checkout's .git, outside ".".
+
+    Claude grants those git dirs on its own and refuses hooks and config inside them; pi
+    has to name both halves, or a sandboxed command could leave a hook, a core.fsmonitor,
+    or a commondir aimed at a planted config for git to run outside the sandbox.
+    """
+    fs = pi_sandbox()["filesystem"]
+    repo = "~/Developer/team/app/.git"
+    for path in (f"{repo}/worktrees/fix/index.lock", f"{repo}/worktrees/fix/FETCH_HEAD", f"{repo}/objects/ab/cd"):
+        assert any(covers(pattern, path) for pattern in fs["allowWrite"]), f"{path} is not writable"
+    for path in (
+        f"{repo}/config",
+        f"{repo}/hooks/pre-commit",
+        f"{repo}/worktrees/fix/config.worktree",
+        f"{repo}/worktrees/fix/commondir",
+        f"{repo}/modules/lib/hooks/post-checkout",
+        f"{repo}/modules/lib/config",
+    ):
+        assert any(covers(pattern, path) for pattern in fs["denyWrite"]), f"{path} is writable"
+
+
 def test_the_darwin_temp_root_stands_in_for_tmpdir():
     """Claude writes to $TMPDIR; pi cannot read that, so the real path is named."""
     claude = claude_settings()["sandbox"]["filesystem"]["allowWrite"]

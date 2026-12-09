@@ -40,6 +40,18 @@ def git(*args, cwd=ROOT, check=True):
     ).stdout.strip()
 
 
+def drop_repository_env():
+    """Forget the repository git's hook handed down, so each git call finds its own.
+
+    A pre-push hook inherits GIT_DIR and friends. Left in place, the `git init`, fetch and
+    checkout meant for the scratch catalog land on this repository instead: it turns bare,
+    its HEAD moves to the catalog commit, and every test that runs git in a temp dir does
+    the same. Every call here already runs from the directory it means.
+    """
+    for name in git("rev-parse", "--local-env-vars").split():
+        os.environ.pop(name, None)
+
+
 def is_null(sha):
     return set(sha) == {"0"}
 
@@ -145,6 +157,7 @@ def run(name, command, env):
 
 
 def main():
+    drop_repository_env()
     lines = [] if sys.stdin.isatty() else sys.stdin.read().splitlines()
     ranges = pushed_ranges(lines) if lines else [UNPUSHED]
     if not ranges:

@@ -184,10 +184,10 @@ def sandbox(manifest):
             "allowLocalBinding": bool(network["allow_local_binding"]),
         },
         "filesystem": {
-            "allowWrite": allow_write + [DARWIN_TEMP_ROOT],
+            "allowWrite": allow_write + adapter["filesystem"].get("allowWrite", []) + [DARWIN_TEMP_ROOT],
             "allowRead": allow_read,
             "denyRead": without_carve_outs(policy_deny_read(manifest), allow_read),
-            "denyWrite": unique(manifest.permissions["paths"]["deny_edit"]),
+            "denyWrite": unique(manifest.permissions["paths"]["deny_edit"] + adapter["filesystem"].get("denyWrite", [])),
         },
     }
 

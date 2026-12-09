@@ -6,3 +6,23 @@ permissionPromptMaxAttempts = 2
 allowRead = [
   "~/.pi/agent/npm/node_modules/pi-ask-user/skills/ask-user",
 ]
+# A linked worktree keeps its index, locks and FETCH_HEAD under the main checkout's
+# .git/worktrees/<name>, and its objects and refs in that .git, both outside the "." pi-sandbox
+# grants, so git commit and fetch fail there. Claude grants the session repo's git dirs itself;
+# pi-sandbox cannot, until carderne/pi-sandbox#108 lands, so every repo under ~/Developer is
+# opened instead. The denies keep what Claude also refuses: anything git would later execute
+# outside the sandbox, through hooks, config, or a commondir pointing at a planted config.
+allowWrite = [
+  "~/Developer/**/.git/**",
+]
+denyWrite = [
+  "~/Developer/**/.git/config",
+  "~/Developer/**/.git/config.worktree",
+  "~/Developer/**/.git/hooks",
+  "~/Developer/**/.git/hooks/**",
+  "~/Developer/**/.git/worktrees/*/config.worktree",
+  "~/Developer/**/.git/worktrees/*/commondir",
+  "~/Developer/**/.git/modules/**/config",
+  "~/Developer/**/.git/modules/**/hooks",
+  "~/Developer/**/.git/modules/**/hooks/**",
+]
