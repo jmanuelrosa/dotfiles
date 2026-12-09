@@ -160,6 +160,12 @@ def test_the_sandbox_writes_only_what_codex_can_read_as_a_root():
     assert "~/.cache/uv" in roots
 
 
+def test_a_workspace_directory_codex_can_write_is_not_reported():
+    policy = manifest.load(ROOT)
+    reported = emit_codex.untranslatable(policy)
+    assert not any(line.startswith("paths.workspace: ") for line in reported)
+
+
 def test_the_network_is_off_and_every_domain_is_reported():
     policy = manifest.load(ROOT)
     assert emit_codex.workspace_write(policy.sandbox)["network_access"] is False
