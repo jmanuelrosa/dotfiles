@@ -48,6 +48,7 @@
       "~/.npm/_npx",
       "~/.cache/uv",
       "~/Developer/brain",
+      "~/Developer/**/.git/**",
       "/var/folders"
     ],
     "allowRead": [
@@ -160,7 +161,16 @@
       "~/.docker/config.json",
       "~/.config/Code/User/globalStorage/**",
       "~/.zsh_history",
-      "**/service-account*.json"
+      "**/service-account*.json",
+      "~/Developer/**/.git/config",
+      "~/Developer/**/.git/config.worktree",
+      "~/Developer/**/.git/hooks",
+      "~/Developer/**/.git/hooks/**",
+      "~/Developer/**/.git/worktrees/*/config.worktree",
+      "~/Developer/**/.git/worktrees/*/commondir",
+      "~/Developer/**/.git/modules/**/config",
+      "~/Developer/**/.git/modules/**/hooks",
+      "~/Developer/**/.git/modules/**/hooks/**"
     ]
   }
 }
