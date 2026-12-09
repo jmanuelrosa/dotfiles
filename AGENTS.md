@@ -63,7 +63,7 @@ Open the one you are working in, and only that one.
 
 | Open this | When you are |
 |---|---|
-| [The ai role](roles/ai/README.md) | Changing how the pinned `kura` release is installed or how the catalog is cloned and linked. `kura` itself lives in its own repository now, and its commands, scopes, provenance manifest, dependency resolution, `sync` pruning and workspace trust are documented there |
+| [The ai role](roles/ai/README.md) | Changing how the pinned `kura` release is installed or how the catalog is cloned and linked. `kura` lives in its own repository, and its commands, scopes, provenance manifest, dependency resolution, `sync` pruning and workspace trust are documented there |
 | [agent-catalog](https://github.com/jmanuelrosa/agent-catalog) and its [docs](https://github.com/jmanuelrosa/agent-catalog/tree/main/docs) | Adding or retagging a skill, agent or bundle, touching the registries, the `groups` vocabulary or the `global` root flag, authoring a staff-engineer seat, working on the product-team pipeline or `pt.py`, or on the `ac` skill. The catalog is its own repository, cloned to `~/Developer/agent-catalog` and linked at `~/.config/kura/catalog` |
 
 Two rules that apply without opening anything: a **name must mean one artifact** across the catalog's `skill-registry.json`, `agent-registry.json`, and `bundles/`, and the global skill and agent directories are **owned and pruned**: `kura sync` deletes a link under `~/.claude/skills/` or `~/.agents/skills/` that is not derived from `global: true` and its dependency closure, and the ai role deletes a dangling link in any harness glob directory that points into the role.
