@@ -630,6 +630,37 @@ def test_goal_loop_continues_one_session_until_done():
     assert len(observation["prompts"]) == 2
     assert "implement one persistent session" in observation["prompts"][0]
     assert "Continue with the next useful action" in observation["prompts"][1]
+    assert "Budget: cycle 1 of 4" in observation["prompts"][0]
+    assert "Budget: cycle 2 of 4" in observation["prompts"][1]
+
+
+def test_goal_loop_carries_environment_issues_from_every_cycle_into_the_result():
+    script = f'''
+    import {{ createMinionReporter, runGoalLoop }} from {json.dumps(GOAL_LOOP.as_uri())};
+    const reporter = createMinionReporter();
+    const scriptedReports = [
+      {{ outcome: "continue", summary: "one", nextAction: "two", environmentIssues: ["gh token expired"] }},
+      {{ outcome: "done", summary: "goal complete", changedAreas: [], checks: [], environmentIssues: ["lint exits 0 on errors"] }},
+    ];
+    const session = {{
+      abort: async () => {{}},
+      prompt: async () => {{ await reporter.tool.execute("1", scriptedReports.shift()); }},
+    }};
+    const result = await runGoalLoop({{
+      goal: "surface harness faults",
+      maxCycles: 4,
+      maxNoProgressCycles: 2,
+      deadlineAt: Date.now() + 5_000,
+      reporter,
+      session,
+    }});
+    process.stdout.write(JSON.stringify(result));
+    '''
+    done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=5)
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    assert result["state"] == "done"
+    assert result["environmentIssues"] == ["gh token expired", "lint exits 0 on errors"]
 
 
 @pytest.mark.parametrize(

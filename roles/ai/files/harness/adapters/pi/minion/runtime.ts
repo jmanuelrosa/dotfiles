@@ -186,6 +186,7 @@ export async function runSdkMission(options: SdkMissionOptions): Promise<SdkMiss
             summary: "Implementation finished but publication failed",
             blocker,
           },
+          ...(result.environmentIssues ? { environmentIssues: result.environmentIssues } : {}),
           sessionFile: session.sessionFile,
         };
       }
