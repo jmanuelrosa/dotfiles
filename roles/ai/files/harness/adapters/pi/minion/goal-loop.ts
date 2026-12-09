@@ -1,7 +1,11 @@
+// Environment issues travel apart from the outcome, so a harness fault the worker worked
+// around still reaches the operator instead of disappearing inside a "done".
+type ReportBase = { summary: string; environmentIssues?: string[] };
+
 export type MinionReport =
-  | { outcome: "continue"; summary: string; nextAction: string }
-  | { outcome: "done"; summary: string; changedAreas: string[]; checks: string[] }
-  | { outcome: "blocked"; summary: string; blocker: string };
+  | (ReportBase & { outcome: "continue"; nextAction: string })
+  | (ReportBase & { outcome: "done"; changedAreas: string[]; checks: string[] })
+  | (ReportBase & { outcome: "blocked"; blocker: string });
 
 export interface MinionReporter {
   tool: {
@@ -38,10 +42,11 @@ interface GoalLoopOptions {
   onCycle?: (cycle: number, noProgressCycles: number) => Promise<void> | void;
 }
 
-export type GoalLoopResult =
+export type GoalLoopResult = (
   | { state: "done"; cycles: number; noProgressCycles: number; report: Extract<MinionReport, { outcome: "done" }> }
   | { state: "blocked"; cycles: number; noProgressCycles: number; report: Extract<MinionReport, { outcome: "blocked" }> }
-  | { state: "limit-reached" | "aborted"; cycles: number; noProgressCycles: number; result: string };
+  | { state: "limit-reached" | "aborted"; cycles: number; noProgressCycles: number; result: string }
+) & { environmentIssues?: string[] };
 
 const CONTINUATION_PROMPT = "Continue with the next useful action. Call minion_report when this cycle is complete.";
 const CORRECTION_PROMPT = "Call minion_report now with this cycle's outcome. Do not perform additional work.";
@@ -62,19 +67,22 @@ function parseReport(value: unknown): MinionReport {
   if (typeof value !== "object" || value === null) throw new Error("minion_report requires an object");
   const input = value as Record<string, unknown>;
   const summary = nonEmptyString(input.summary, "summary");
+  const environmentIssues =
+    input.environmentIssues === undefined ? [] : stringArray(input.environmentIssues, "environmentIssues");
+  const base = { summary, ...(environmentIssues.length ? { environmentIssues } : {}) };
   if (input.outcome === "continue") {
-    return { outcome: "continue", summary, nextAction: nonEmptyString(input.nextAction, "nextAction") };
+    return { outcome: "continue", ...base, nextAction: nonEmptyString(input.nextAction, "nextAction") };
   }
   if (input.outcome === "done") {
     return {
       outcome: "done",
-      summary,
+      ...base,
       changedAreas: stringArray(input.changedAreas, "changedAreas"),
       checks: stringArray(input.checks, "checks"),
     };
   }
   if (input.outcome === "blocked") {
-    return { outcome: "blocked", summary, blocker: nonEmptyString(input.blocker, "blocker") };
+    return { outcome: "blocked", ...base, blocker: nonEmptyString(input.blocker, "blocker") };
   }
   throw new Error("outcome must be continue, done, or blocked");
 }
@@ -85,7 +93,9 @@ export function createMinionReporter(): MinionReporter {
     tool: {
       name: "minion_report",
       label: "Minion report",
-      description: "End the current Minion cycle as continue, done, or blocked.",
+      description:
+        "End the current Minion cycle as continue, done, or blocked. Whatever the outcome, list in environmentIssues " +
+        "anything wrong with the task or environment: a missing file, a credential that fails, a tool that fails silently.",
       parameters: {
         type: "object",
         properties: {
@@ -95,6 +105,7 @@ export function createMinionReporter(): MinionReporter {
           changedAreas: { type: "array", items: { type: "string" } },
           checks: { type: "array", items: { type: "string" } },
           blocker: { type: "string" },
+          environmentIssues: { type: "array", items: { type: "string" } },
         },
         required: ["outcome", "summary"],
         additionalProperties: false,
@@ -132,7 +143,18 @@ function checkoutBlocked(cycles: number, noProgressCycles: number, blocker: stri
   };
 }
 
-function initialPrompt(goal: string, deliverySummary?: string): string {
+// The runner enforces both limits whether or not the worker sees them; showing them lets it
+// pace the work and keep time to verify instead of being cut off mid-change.
+function budgetLine(cycle: number, maxCycles: number, startedAt: number, deadlineAt: number): string {
+  const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
+  return [
+    `Budget: cycle ${cycle} of ${maxCycles},`,
+    `${minutes(Date.now() - startedAt)} of ${minutes(deadlineAt - startedAt)} minutes used.`,
+    "The runner stops the session at either limit, so pace the work to finish and verify inside it.",
+  ].join(" ");
+}
+
+function initialPrompt(goal: string, budget: string, deliverySummary?: string): string {
   return [
     "Work as an unattended Pi coding session in the current checkout.",
     `Approved goal: ${goal}`,
@@ -140,12 +162,15 @@ function initialPrompt(goal: string, deliverySummary?: string): string {
     "Make routine in-scope implementation decisions independently and verify observable behavior.",
     "Do not commit, push, or open a PR during implementation; the runner owns any approved delivery after done.",
     "Do not expand the goal. Call minion_report once with done, blocked, or the next useful action.",
+    budget,
   ].join("\n");
 }
 
 export async function runGoalLoop(options: GoalLoopOptions): Promise<GoalLoopResult> {
   let cycles = 0;
   let noProgressCycles = 0;
+  const startedAt = Date.now();
+  const environmentIssues: string[] = [];
   let aborted = options.signal?.aborted ?? false;
   let deadlineReached = Date.now() >= options.deadlineAt;
   const abort = () => {
@@ -168,6 +193,14 @@ export async function runGoalLoop(options: GoalLoopOptions): Promise<GoalLoopRes
   };
 
   try {
+    const result = await cycleUntilStopped();
+    return environmentIssues.length ? { ...result, environmentIssues } : result;
+  } finally {
+    if (deadlineTimer) clearTimeout(deadlineTimer);
+    options.signal?.removeEventListener("abort", abort);
+  }
+
+  async function cycleUntilStopped(): Promise<GoalLoopResult> {
     while (cycles < options.maxCycles) {
       if (aborted) return { state: "aborted", cycles, noProgressCycles, result: "SDK session aborted" };
       if (deadlineReached || Date.now() >= options.deadlineAt) {
@@ -179,7 +212,12 @@ export async function runGoalLoop(options: GoalLoopOptions): Promise<GoalLoopRes
       cycles += 1;
       options.reporter.reset();
       await options.onCycle?.(cycles, noProgressCycles);
-      await prompt(cycles === 1 ? initialPrompt(options.goal, options.deliverySummary) : CONTINUATION_PROMPT);
+      const budget = budgetLine(cycles, options.maxCycles, startedAt, options.deadlineAt);
+      await prompt(
+        cycles === 1
+          ? initialPrompt(options.goal, budget, options.deliverySummary)
+          : `${CONTINUATION_PROMPT}\n${budget}`,
+      );
       if (aborted) return { state: "aborted", cycles, noProgressCycles, result: "SDK session aborted" };
       if (deadlineReached) return { state: "limit-reached", cycles, noProgressCycles, result: "Runtime limit reached" };
       const afterPromptBlocker = await options.checkCheckout?.();
@@ -214,6 +252,7 @@ export async function runGoalLoop(options: GoalLoopOptions): Promise<GoalLoopRes
       }
 
       noProgressCycles = 0;
+      if (report.environmentIssues) environmentIssues.push(...report.environmentIssues);
       await options.onCycle?.(cycles, noProgressCycles);
       if (report.outcome === "done") return { state: "done", cycles, noProgressCycles, report };
       if (report.outcome === "blocked") return { state: "blocked", cycles, noProgressCycles, report };
@@ -225,8 +264,5 @@ export async function runGoalLoop(options: GoalLoopOptions): Promise<GoalLoopRes
       noProgressCycles,
       result: `Cycle limit reached after ${cycles} cycles`,
     };
-  } finally {
-    if (deadlineTimer) clearTimeout(deadlineTimer);
-    options.signal?.removeEventListener("abort", abort);
   }
 }
