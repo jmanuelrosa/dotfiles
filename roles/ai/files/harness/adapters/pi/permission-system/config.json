@@ -1060,7 +1060,8 @@
       "~/.claude/skills/*": "allow",
       "~/.agents/skills/*": "allow",
       "/tmp/claude/*": "allow",
-      "/private/tmp/claude/*": "allow"
+      "/private/tmp/claude/*": "allow",
+      "~/Developer/brain/*": "allow"
     },
     "mcp": {
       "*": "ask",
