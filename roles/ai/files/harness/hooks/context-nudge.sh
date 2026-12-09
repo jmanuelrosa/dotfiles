@@ -138,6 +138,7 @@ def main():
             "additionalContext": (
                 f"Context is at {pct}% of the window. Per the context-hygiene rule, "
                 "finish the current thread, then offer to write a handoff and clear. "
+                "This is a cost signal, not a capacity limit: keep the current work at full depth. "
                 "Do not clear on your own initiative."
             ),
         }
