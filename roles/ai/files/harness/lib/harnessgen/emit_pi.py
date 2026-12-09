@@ -214,7 +214,11 @@ def permissions(manifest):
             [(to_path_pattern(p), emit_claude.path_rule("Edit", p)) for p in paths["deny_edit"]],
             [to_path_pattern(p) for p in paths["allow_edit"]],
         ),
-        "external_directory": surface("ask", SHARED_SKILL_PATHS + SKILL_SCRATCH_PATHS, []),
+        "external_directory": surface(
+            "ask",
+            SHARED_SKILL_PATHS + SKILL_SCRATCH_PATHS + [f"{p}/*" for p in paths["workspace"]],
+            [],
+        ),
         "mcp": surface(
             "ask",
             [],

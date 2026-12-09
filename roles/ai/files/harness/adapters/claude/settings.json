@@ -320,6 +320,9 @@
       "mcp__Notion",
       "mcp__supabase",
       "mcp__Supabase"
+    ],
+    "additionalDirectories": [
+      "~/Developer/brain"
     ]
   },
   "model": "opus",
