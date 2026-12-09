@@ -29,6 +29,12 @@ function positiveInteger(value: string | undefined, name: string): number {
 }
 
 function resultMessage(result: SdkMissionResult): string {
+  const outcome = outcomeMessage(result);
+  if (!result.environmentIssues?.length) return outcome;
+  return [outcome, `Environment issues: ${result.environmentIssues.join("; ")}`].join("\n");
+}
+
+function outcomeMessage(result: SdkMissionResult): string {
   if (result.state === "done") {
     return [
       result.report.summary,
