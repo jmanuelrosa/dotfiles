@@ -1,11 +1,11 @@
 {
   "enabled": true,
   "excludedCommands": [
-    "gcloud",
-    "bq",
-    "cf",
-    "wrangler",
-    "work-worktree",
+    "gcloud *",
+    "bq *",
+    "cf *",
+    "wrangler *",
+    "work-worktree *",
     "docker compose *"
   ],
   "permissionPromptTimeoutSeconds": 120,

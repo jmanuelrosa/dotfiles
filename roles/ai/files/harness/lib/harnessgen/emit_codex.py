@@ -82,7 +82,8 @@ def rules(manifest):
         seen.add(tuple(tokens))
         out.append("\n" + rule(tokens, pattern))
     for command in manifest.sandbox["codex_excluded_commands"]:
-        out.append("\n" + rule([command], command, decision="allow"))
+        tokens = command.removesuffix(" *").split()
+        out.append("\n" + rule(tokens, " ".join(tokens), decision="allow"))
     return "".join(out)
 
 
