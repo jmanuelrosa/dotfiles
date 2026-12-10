@@ -99,23 +99,14 @@ const userBash = extension.handlers.get("user_bash")[0];
 const ctx = { cwd: process.cwd(), hasUI: false,
               sessionManager: { getSessionId: () => "sandbox-test", getSessionFile: () => undefined } };
 const call = (command) => ({ type: "tool_call", toolName: "bash", input: { command } });
-for (const command of ["gcloud projects list", "  gcloud compute instances list",
-                       "bq show --format=json dataset.table", "bq ls"]) {
-  assert.equal(await toolCall(call(command), ctx), undefined);
-  assert.equal(await userBash({ command }, ctx), undefined);
-  const result = await bash.execute("test", { command }, undefined, undefined, ctx);
-  assert.match(result.content[0].text, /native-(gcloud|bq)/);
-}
 for (const command of ["docker compose up -d", "rtk docker compose ps"]) {
   assert.equal(await toolCall(call(command), ctx), undefined, command);
   assert.equal(await userBash({ command }, ctx), undefined, command);
 }
 assert.match((await bash.execute("test", { command: "docker compose ps" }, undefined, undefined, ctx)).content[0].text, /native-docker/);
-for (const command of ["rtk gcloud projects list", "rtk bq ls"]) {
-  assert.equal(await toolCall(call(command), ctx), undefined);
-  assert.equal(await userBash({ command }, ctx), undefined);
-}
-for (const command of ["echo hello", "aws s3 ls", "gsutil ls", "gcloudish projects list", "rtk aws s3 ls", "rtk gcloud projects list | head",
+for (const command of ["gcloud projects list", "  gcloud compute instances list", "bq show --format=json dataset.table", "bq ls",
+                       "rtk gcloud projects list", "rtk bq ls",
+                       "echo hello", "aws s3 ls", "gsutil ls", "gcloudish projects list", "rtk aws s3 ls", "rtk gcloud projects list | head",
                        "/usr/bin/gcloud projects list", "env gcloud projects list",
                        "gcloud projects list | head", "gcloud projects list && echo hello",
                        "gcloud projects list; echo hello", "gcloud projects list &",
