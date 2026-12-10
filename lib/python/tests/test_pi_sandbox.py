@@ -18,7 +18,7 @@ Four things the translation cannot carry, verified against pi-sandbox 0.6.5 and 
 @carderne/sandbox-runtime it forks, recorded here because each is silent if forgotten:
 
 - `excludedCommands`. Claude has no command exclusions. Pi's separate sandbox adapter
-  retains only direct gcloud and bq exemptions, with the cloud read-only gate enabled.
+  retains only the direct exemptions in excludedCommands, with the cloud read-only gate enabled.
   pi-sandbox has no native per-command exclusion, so the wrapper owns those two calls.
   No credential directories are added to the sandbox allowlists.
 - `$TMPDIR`. Only a leading `~` is expanded, so a literal `$TMPDIR` entry would match
@@ -173,7 +173,7 @@ def test_pi_sandbox_is_declared_in_the_packages_pi_loads():
 
 
 def test_only_the_requested_commands_are_exempted():
-    assert pi_sandbox()["excludedCommands"] == ["gcloud *", "bq *", "cf *", "wrangler *", "work-worktree *", "docker compose *"]
+    assert pi_sandbox()["excludedCommands"] == ["cf *", "wrangler *", "work-worktree *", "docker compose *"]
 
 
 def test_the_role_links_the_sandbox_config_into_place():
