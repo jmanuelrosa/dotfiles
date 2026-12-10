@@ -82,6 +82,7 @@ allow_read = [
   "{harness}/hooks",
   "~/Developer/agent-catalog/bundles",
   "{harness}/adapters/claude/settings.json",
+  "~/Developer/**/node_modules",
 ]
 deny_read = [
   "~/.ssh",
