@@ -692,11 +692,11 @@
     },
     "enableWeakerNetworkIsolation": false,
     "excludedCommands": [
-      "gcloud",
-      "bq",
-      "cf",
-      "wrangler",
-      "work-worktree",
+      "gcloud *",
+      "bq *",
+      "cf *",
+      "wrangler *",
+      "work-worktree *",
       "docker compose *"
     ]
   },

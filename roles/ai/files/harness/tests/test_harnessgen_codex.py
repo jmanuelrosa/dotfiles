@@ -144,7 +144,7 @@ def test_codex_runs_only_its_exempt_commands_outside_the_sandbox():
 
     assert rules.count('decision = "allow"') == len(policy.sandbox["codex_excluded_commands"])
     assert 'pattern = ["work-worktree"],\n    decision = "allow"' in rules
-    assert "excluded_commands: gcloud" in emit_codex.untranslatable(policy)
+    assert "excluded_commands: gcloud *" in emit_codex.untranslatable(policy)
 
 
 def test_a_pattern_and_its_trailing_star_form_are_one_rule():
