@@ -1,11 +1,10 @@
 # What a sandboxed command may reach. `{harness}` is this directory, wherever it is checked out.
 # `make harness` renders it into each harness's own files; edit here, never there.
 
-# Run outside the sandbox in every harness, by executable name. gcloud and bq keep their
-# credentials and token cache under ~/.config/gcloud, and cf and wrangler their OAuth sessions
-# under ~/Library/Preferences/.wrangler, both of which deny_read fences off, so sandboxed they
-# cannot authenticate at all. cloud-readonly-gate still stands in front of every
-# mutating verb, and Pi exempts only a direct call with no chaining, pipes or substitution.
+# Run outside the sandbox in every harness. cf and wrangler keep their OAuth sessions under
+# ~/Library/Preferences/.wrangler, which deny_read fences off, so sandboxed they cannot
+# authenticate at all. cloud-readonly-gate still stands in front of every mutating verb, and Pi
+# exempts only a direct call with no chaining, pipes or substitution.
 # An entry is Claude's `Bash(...)` form: a bare name matches only a call with no arguments, so a
 # tool exempt whatever its arguments needs `<name> *`. Pi and Codex match the words before the `*`.
 # docker cannot reach the colima socket from inside the macOS sandbox, and Claude's docs prescribe
@@ -15,7 +14,7 @@
 # which no sandbox writes: creating a ticket's worktree fetches over SSH, whose keys deny_read
 # hides, and checks out lockfiles, which deny_edit refuses. Under that name the script runs
 # plain git with hooks off, installs nothing and refuses a checkout whose config runs a program.
-excluded_commands = ["gcloud *", "bq *", "cf *", "wrangler *", "work-worktree *", "docker compose *"]
+excluded_commands = ["cf *", "wrangler *", "work-worktree *", "docker compose *"]
 
 # Codex leaves its sandbox only through an execpolicy allow rule, which also skips the prompt
 # that is all Codex keeps of cloud-readonly-gate's ask, so the cloud CLIs stay sandboxed there.

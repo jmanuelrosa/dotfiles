@@ -1,8 +1,6 @@
 {
   "enabled": true,
   "excludedCommands": [
-    "gcloud *",
-    "bq *",
     "cf *",
     "wrangler *",
     "work-worktree *",

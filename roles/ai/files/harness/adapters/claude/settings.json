@@ -692,8 +692,6 @@
     },
     "enableWeakerNetworkIsolation": false,
     "excludedCommands": [
-      "gcloud *",
-      "bq *",
       "cf *",
       "wrangler *",
       "work-worktree *",
