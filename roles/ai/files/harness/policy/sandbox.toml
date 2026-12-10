@@ -6,7 +6,8 @@
 # under ~/Library/Preferences/.wrangler, both of which deny_read fences off, so sandboxed they
 # cannot authenticate at all. cloud-readonly-gate still stands in front of every
 # mutating verb, and Pi exempts only a direct call with no chaining, pipes or substitution.
-# An entry is an executable name or Claude's `<prefix> *` form, which Pi matches word by word.
+# An entry is Claude's `Bash(...)` form: a bare name matches only a call with no arguments, so a
+# tool exempt whatever its arguments needs `<name> *`. Pi and Codex match the words before the `*`.
 # docker cannot reach the colima socket from inside the macOS sandbox, and Claude's docs prescribe
 # excludedCommands for it. Compose only: the daemon is root-equivalent, so other docker verbs stay
 # sandboxed, and so does a docker call inside a make target or git hook, since matching is on text.
@@ -14,11 +15,11 @@
 # which no sandbox writes: creating a ticket's worktree fetches over SSH, whose keys deny_read
 # hides, and checks out lockfiles, which deny_edit refuses. Under that name the script runs
 # plain git with hooks off, installs nothing and refuses a checkout whose config runs a program.
-excluded_commands = ["gcloud", "bq", "cf", "wrangler", "work-worktree", "docker compose *"]
+excluded_commands = ["gcloud *", "bq *", "cf *", "wrangler *", "work-worktree *", "docker compose *"]
 
 # Codex leaves its sandbox only through an execpolicy allow rule, which also skips the prompt
 # that is all Codex keeps of cloud-readonly-gate's ask, so the cloud CLIs stay sandboxed there.
-codex_excluded_commands = ["work-worktree"]
+codex_excluded_commands = ["work-worktree *"]
 
 # Set for every command an agent starts, hooks included.
 # SSL_CERT_FILE is the half of the trustd decision in adapters/claude/adapter.toml that every
