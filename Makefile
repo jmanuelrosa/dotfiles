@@ -19,8 +19,8 @@ PYTEST = uv run --with pytest --with pyyaml pytest
 
 # Linters run pinned and uninstalled, so a new default rule upstream cannot turn CI red.
 MARKDOWNLINT = bunx markdownlint-cli2@0.24.0
-RUFF = uvx ruff@0.17.2
-SHELLCHECK = uvx --from shellcheck-py==0.11.0.1 shellcheck
+RUFF = uv run --quiet --no-project --with ruff==0.17.2 ruff
+SHELLCHECK = uv run --quiet --no-project --with shellcheck-py==0.11.0.1 shellcheck
 
 # Install / refresh pinned Ansible collections
 deps:
