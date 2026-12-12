@@ -30,6 +30,13 @@
     keychain_token_service: "{{ DID_NPM_TOKEN_KEYCHAIN.service }}"
     keychain_token_account: "{{ DID_NPM_TOKEN_KEYCHAIN.account }}"
 
+- name: Mirror DID_NPM_READ_TOKEN into the login keychain
+  ansible.builtin.include_tasks: "{{ CURRENT_DIR }}/roles/shell/tasks/keychain_token.yml"
+  vars:
+    keychain_token_value: "{{ DID_NPM_READ_TOKEN }}"
+    keychain_token_service: "{{ DID_NPM_READ_TOKEN_KEYCHAIN.service }}"
+    keychain_token_account: "{{ DID_NPM_READ_TOKEN_KEYCHAIN.account }}"
+
 - name: Ensure the AWS config directory exists
   ansible.builtin.file:
     path: "{{ HOME }}/.aws"

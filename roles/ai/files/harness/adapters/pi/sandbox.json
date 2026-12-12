@@ -3,8 +3,7 @@
   "excludedCommands": [
     "cf *",
     "wrangler *",
-    "work-worktree *",
-    "docker compose *"
+    "work-worktree *"
   ],
   "permissionPromptTimeoutSeconds": 120,
   "permissionPromptMaxAttempts": 2,

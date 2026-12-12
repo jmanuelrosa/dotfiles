@@ -99,11 +99,11 @@ const userBash = extension.handlers.get("user_bash")[0];
 const ctx = { cwd: process.cwd(), hasUI: false,
               sessionManager: { getSessionId: () => "sandbox-test", getSessionFile: () => undefined } };
 const call = (command) => ({ type: "tool_call", toolName: "bash", input: { command } });
-for (const command of ["docker compose up -d", "rtk docker compose ps"]) {
+for (const command of ["work-worktree --help", "rtk work-worktree --help"]) {
   assert.equal(await toolCall(call(command), ctx), undefined, command);
   assert.equal(await userBash({ command }, ctx), undefined, command);
 }
-assert.match((await bash.execute("test", { command: "docker compose ps" }, undefined, undefined, ctx)).content[0].text, /native-docker/);
+assert.match((await bash.execute("test", { command: "work-worktree --help" }, undefined, undefined, ctx)).content[0].text, /native-work-worktree/);
 for (const command of ["gcloud projects list", "  gcloud compute instances list", "bq show --format=json dataset.table", "bq ls",
                        "rtk gcloud projects list", "rtk bq ls",
                        "echo hello", "aws s3 ls", "gsutil ls", "gcloudish projects list", "rtk aws s3 ls", "rtk gcloud projects list | head",
@@ -115,6 +115,7 @@ for (const command of ["gcloud projects list", "  gcloud compute instances list"
                        "gcloud projects list `echo x`", "gcloud projects list --project=$PROJECT",
                        "gcloud projects list \\\\; echo hello", "bq ls || echo hello",
                        "gcloud\\u00a0projects list", "gcloud projects list (echo hello)",
+                       "docker compose up -d", "rtk docker compose ps",
                        "docker run alpine", "docker", "docker composer up", "docker-compose up",
                        "docker compose up && rm -rf x", "docker --context x compose up"]) {
   assert.equal((await toolCall(call(command), ctx)).block, true, command);

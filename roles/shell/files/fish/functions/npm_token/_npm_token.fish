@@ -1,54 +1,74 @@
-function _npm_token --description "Run a package manager command with the configured registry tokens read from the login keychain for this call only"
-    set -l publish_only false
-    if test "$argv[1]" = --publish-only
-        set publish_only true
-        set -e argv[1]
-    end
+function _npm_token --description "Run a package manager with one registry credential from the login keychain"
+    set -l mode $argv[1]
+    set -e argv[1]
 
-    set -l program $argv[1]
-    set -l subcommand
-    for arg in $argv[2..-1]
-        if not string match -q -- '-*' $arg
-            set subcommand $arg
-            break
+    set -l directory_scope personal
+    if set -q NPM_TOKEN_WORK_DIRECTORY
+        if test "$PWD" = "$NPM_TOKEN_WORK_DIRECTORY"; or string match -q -- "$NPM_TOKEN_WORK_DIRECTORY/*" "$PWD"
+            set directory_scope work
         end
     end
 
-    set -l inject true
-    if test $publish_only = true
-        if not contains -- $program npm pnpm bun yarn; or not contains -- "$subcommand" publish unpublish deprecate dist-tag owner access team token whoami
-            set inject false
-        end
+    set -fx PERSONAL_NPM_TOKEN ""
+    set -fx DID_NPM_TOKEN ""
+    set -fx NPM_TOKEN ""
+
+    set -l key
+    switch "$mode"
+        case --publish-only
+            if contains -- "$argv[1]" npm pnpm bun yarn; and contains -- "$argv[2]" publish unpublish deprecate dist-tag owner access team token whoami
+                if test "$directory_scope" = work
+                    set key DID_NPM_TOKEN
+                else
+                    set key NPM_TOKEN
+                end
+            end
+        case personal work auto
+            if not contains -- "$argv[1]" npm pnpm bun yarn; or not contains -- "$argv[2]" install i ci add
+                _ui warn 'Use _npm_token personal|work|auto <npm|pnpm|bun|yarn> <install|i|ci|add> ...' >&2
+                return 1
+            end
+            if test "$mode" = auto
+                set mode $directory_scope
+            end
+            if test "$mode" = work
+                set key DID_NPM_READ_TOKEN
+            else
+                set key NPM_READ_TOKEN
+            end
+        case '*'
+            _ui warn 'Choose personal, work or auto for a private install.' >&2
+            return 1
     end
 
-    if test $inject = true
-        set -l unscoped
-        set -l scoped
+    if set -q key[1]
+        set -l token
         for item in $NPM_TOKEN_KEYCHAIN_ITEMS
-            set -l fields (string split -m 3 : -- $item)
-            if test -z "$fields[4]"
-                set -a unscoped $item
-            else if test "$PWD" = "$fields[4]"; or string match -q -- "$fields[4]/*" "$PWD"
-                set -a scoped $item
+            set -l fields (string split -m 2 : -- $item)
+            if test "$fields[1]" = "$key"
+                set token (security find-generic-password -s $fields[2] -a $fields[3] -w 2>/dev/null); or set token
+                break
             end
         end
+        if test -z "$token"
+            _ui warn "No $key in the login keychain; not running $argv[1]." >&2
+            return 1
+        end
 
-        for item in $unscoped $scoped
-            set -l fields (string split -m 3 : -- $item)
-            set -l token (security find-generic-password -s $fields[2] -a $fields[3] -w 2>/dev/null)
-            if test $status -ne 0; or test -z "$token"
-                _ui warn "No '$fields[2]' item in the login keychain, running $argv[1] without $fields[1]" >&2
-                _ui note "restore it by re-running the playbook on the profile that owns $fields[1] (make run, or make run PROFILE=work)" >&2
-                continue
-            end
-            set -fx $fields[1] $token
+        switch $key
+            case 'DID_*'
+                set -fx DID_NPM_TOKEN $token
+                if test "$directory_scope" = work
+                    set -fx NPM_TOKEN $token
+                end
+            case '*'
+                set -fx PERSONAL_NPM_TOKEN $token
         end
     end
 
     # yarn v1 aborts on any unset ${VAR} in .npmrc, where npm and yarn 2+ tolerate it.
-    if test $program = yarn
-        for item in $NPM_TOKEN_KEYCHAIN_ITEMS
-            set -l variable (string split -m 1 : -- $item)[1]
+    if test "$argv[1]" = yarn
+        for variable in PERSONAL_NPM_TOKEN DID_NPM_TOKEN NPM_TOKEN
             set -q $variable; or set -fx $variable ""
         end
     end

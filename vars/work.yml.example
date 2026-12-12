@@ -69,13 +69,10 @@ AWS_PROFILES:
 
 # --- Tokens ---------------------------------------------------------------
 
-# NPM token for the Didomi GitLab package registry. Never exported to the shell:
-# the work role stores it in the login keychain, and the npm/npx/pnpm/pnpx/bun/bunx/yarn fish
-# wrappers set it for a single call. An empty value removes the keychain item.
-# Consumed by: roles/work/tasks/main.yml (written to the login keychain under
-#              DID_NPM_TOKEN_KEYCHAIN from roles/work/defaults/main.yml)
-#              roles/shell/files/fish/functions/npm_token/ (read back per call)
-#              roles/apps/files/.npmrc (expanded into the @didomi: registry lines)
-DID_NPM_TOKEN: "your-npm-token-here"
+# The work role stores these in separate login keychain items for the fish wrappers.
+# Use a read-only GitLab package credential for private installs, never the publishing token.
+# An empty value removes the corresponding item.
+DID_NPM_TOKEN: "your-publishing-token-here"
+DID_NPM_READ_TOKEN: ""
 
 

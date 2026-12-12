@@ -5,6 +5,7 @@ The package remains installed, but its standalone extension is disabled in `sett
 
 `policy/sandbox.toml` owns `excluded_commands`, rendered into `sandbox.json` here and into Claude's `sandbox.excludedCommands` by `make harness`, so both harnesses exempt the same executables.
 Only direct `cf`, `wrangler` and `work-worktree` calls run through Pi's local bash implementation.
+If Docker cannot reach the Colima socket from the sandbox, run the command in your terminal.
 Commands containing shell operators, redirections, substitutions, escapes or newlines remain sandboxed, including pipelines and chained commands.
 The wrapper skips only upstream's sandbox checks for those calls; the shared cloud read-only gate and Pi's permission system still inspect the original `bash` tool call.
 Read, write, edit, other bash commands, sandbox controls and session lifecycle remain upstream-owned.

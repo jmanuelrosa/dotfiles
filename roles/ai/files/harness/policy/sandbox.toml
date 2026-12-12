@@ -7,14 +7,12 @@
 # exempts only a direct call with no chaining, pipes or substitution.
 # An entry is Claude's `Bash(...)` form: a bare name matches only a call with no arguments, so a
 # tool exempt whatever its arguments needs `<name> *`. Pi and Codex match the words before the `*`.
-# docker cannot reach the colima socket from inside the macOS sandbox, and Claude's docs prescribe
-# excludedCommands for it. Compose only: the daemon is root-equivalent, so other docker verbs stay
-# sandboxed, and so does a docker call inside a make target or git hook, since matching is on text.
+# Docker stays sandboxed because Compose can give the daemon access beyond the agent's sandbox.
 # work-worktree is the work bundle's new-worktree.sh, copied by the ai role into ~/.local/bin,
 # which no sandbox writes: creating a ticket's worktree fetches over SSH, whose keys deny_read
 # hides, and checks out lockfiles, which deny_edit refuses. Under that name the script runs
 # plain git with hooks off, installs nothing and refuses a checkout whose config runs a program.
-excluded_commands = ["cf *", "wrangler *", "work-worktree *", "docker compose *"]
+excluded_commands = ["cf *", "wrangler *", "work-worktree *"]
 
 # Codex leaves its sandbox only through an execpolicy allow rule, which also skips the prompt
 # that is all Codex keeps of cloud-readonly-gate's ask, so the cloud CLIs stay sandboxed there.

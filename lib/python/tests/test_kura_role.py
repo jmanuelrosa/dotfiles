@@ -125,6 +125,19 @@ def test_the_role_clones_the_catalog_without_ever_updating_it():
     assert task["register"] == "agent_catalog"
 
 
+def test_the_unsandboxed_worktree_helper_is_downloaded_with_integrity_verification():
+    helper = ai_defaults()["WORK_WORKTREE"]
+    assert "/{{ AGENT_CATALOG.commit }}/" in helper["url"]
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", helper["checksum"])
+    task = role_task("ai", "Install the work bundle's worktree script outside every sandbox")
+    assert task["ansible.builtin.get_url"] == {
+        "url": "{{ WORK_WORKTREE.url }}",
+        "dest": "{{ HOME }}/.local/bin/work-worktree",
+        "checksum": "{{ WORK_WORKTREE.checksum }}",
+        "mode": "0755",
+    }
+
+
 def test_ci_tests_against_the_pinned_catalog_commit():
     """CI cloning catalog main let a catalog-only change turn this repository red. The pin
     is a full SHA in the defaults, and CI reads it from there so it is written only once."""
