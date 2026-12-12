@@ -248,6 +248,8 @@
       "Bash(git stash clear)",
       "Bash(git stash drop)",
       "Bash(git stash drop *)",
+      "Bash(git stash pop)",
+      "Bash(git stash pop *)",
       "Bash(git switch --discard-changes *)",
       "Bash(git up * +*)",
       "Bash(git up * --force*)",

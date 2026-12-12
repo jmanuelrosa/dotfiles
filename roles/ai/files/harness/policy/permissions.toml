@@ -142,6 +142,11 @@ deny = [
   "git stash clear",
   "git stash drop",
   "git stash drop *",
+  # The stash stack is shared by every worktree, so a pop can apply another session's
+  # entry. Only pop is listed: Codex forbids by token prefix, and a bare `git stash` or
+  # `git stash apply` there would also forbid list, a tagged push and an apply by SHA.
+  "git stash pop",
+  "git stash pop *",
   "git switch --discard-changes *",
   "git up * +*",
   "git up * --force*",

@@ -432,6 +432,14 @@
         "action": "deny",
         "reason": "denied by Claude Code policy: Bash(git stash drop *)"
       },
+      "git stash pop": {
+        "action": "deny",
+        "reason": "denied by Claude Code policy: Bash(git stash pop)"
+      },
+      "git stash pop *": {
+        "action": "deny",
+        "reason": "denied by Claude Code policy: Bash(git stash pop *)"
+      },
       "git switch --discard-changes *": {
         "action": "deny",
         "reason": "denied by Claude Code policy: Bash(git switch --discard-changes *)"
