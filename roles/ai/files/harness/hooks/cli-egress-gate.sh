@@ -21,7 +21,8 @@ tiers. The gh and glab rules come first; ntn, bru and acli follow them.
     create`, `release upload`, a `release create` that attaches assets,
     any release verb that reads a notes file, `gh repo create/edit/delete`, `glab repo
     create/update/delete/transfer/mirror`, any `api` call whose method is
-    not GET (a body flag implies POST), and the token-printing forms
+    not GET (a body flag implies POST) other than the branch creation
+    allowed below, and the token-printing forms
     (`gh auth token`, `auth status --show-token`, `config get token`,
     `glab token create/rotate`).
 
@@ -33,7 +34,11 @@ tiers. The gh and glab rules come first; ntn, bru and acli follow them.
     and a gated CLI reached through a wrapper or interpreter.
 
   allow (exit 0, no output): reads (list/view/status/diff/checks/...),
-    `gh search`, and GET or read-only GraphQL `api` calls. The literal
+    `gh search`, GET or read-only GraphQL `api` calls, and an `api` POST
+    that creates a branch in the branch convention at a full commit SHA
+    with no other field (`gh`: `repos/<o>/<r>/git/refs` with `ref` and
+    `sha`; `glab`: `projects/<id>/repository/branches` with `branch` and
+    `ref`). The literal
     `!gh auth git-credential` helper is also allowed inside Git's
     `push -u origin <refspec>` form, where Git consumes its output.
 
@@ -196,6 +201,17 @@ API_OTHER_ARG_FLAGS = {
 READ_METHODS = {"GET", "HEAD"}
 GRAPHQL_ENDPOINT = "graphql"
 MUTATION_RE = re.compile(r"\bmutation\b")
+
+# A branch outside the convention (main, release/*, production) is what deploy workflows and
+# rulesets key on, so only the names /deliver would push anyway may be created through the API.
+BRANCH_TYPES = ("feature", "fix", "chore", "docs", "refactor", "test", "perf", "ci", "build", "style", "revert")
+CONVENTIONAL_BRANCH = rf"(?:{'|'.join(BRANCH_TYPES)})/(?:[A-Z]+-[0-9]+-|gh-[0-9]+-)?[a-z0-9][a-z0-9-]*"
+COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+# Per forge: the endpoint that creates a branch, the field naming it, and the field holding its commit.
+BRANCH_CREATION = {
+    "gh": (re.compile(r"^/?repos/[^/]+/[^/]+/git/refs/?$"), "ref", re.compile(rf"^refs/heads/{CONVENTIONAL_BRANCH}$"), "sha"),
+    "glab": (re.compile(r"^/?projects/[^/]+/repository/branches/?$"), "branch", re.compile(rf"^{CONVENTIONAL_BRANCH}$"), "ref"),
+}
 
 SHOW_TOKEN_RE = re.compile(r"^(?:--show-token(?:=.*)?|-[A-Za-z]*t[A-Za-z]*)$")
 
@@ -370,6 +386,24 @@ def locate_positional(args, arg_flags, bool_flags=frozenset()):
     return None, ambiguous
 
 
+def creates_branch(cli, method, endpoint, fields, reads_file):
+    """A new branch at a commit the forge already holds, named by the branch convention.
+
+    The body is a ref name and a SHA with no local file behind either, and the endpoint
+    refuses a ref that already exists, so the call can neither publish local data nor
+    move or overwrite a branch.
+    """
+    endpoint_re, name_field, name_re, commit_field = BRANCH_CREATION[cli]
+    if method != "POST" or reads_file or not endpoint_re.match(endpoint or ""):
+        return False
+    body = dict(field.partition("=")[::2] for field in fields)
+    return (
+        len(body) == len(fields) == 2
+        and bool(name_re.match(body.get(name_field, "")))
+        and bool(COMMIT_SHA_RE.match(body.get(commit_field, "")))
+    )
+
+
 def api_verdict(cli, args):
     method, fields, file_input, redirect, endpoint = None, [], False, False, None
     i = 0
@@ -417,6 +451,8 @@ def api_verdict(cli, args):
             verdict = (ASK, f"a {cli} api GraphQL call that is a mutation or reads its document from a file")
         else:
             verdict = ALLOWED
+    elif creates_branch(cli, effective, endpoint, fields, reads_file):
+        verdict = ALLOWED
     elif effective not in READ_METHODS:
         verdict = (BLOCK, f"a {cli} api {effective} request, which writes local data to the forge")
     elif reads_file:

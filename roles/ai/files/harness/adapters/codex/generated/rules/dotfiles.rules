@@ -284,6 +284,12 @@ prefix_rule(
 )
 
 prefix_rule(
+    pattern = ["git", "stash", "pop"],
+    decision = "forbidden",
+    justification = "denied by dotfiles policy: git stash pop",
+)
+
+prefix_rule(
     pattern = ["git", "switch", "--discard-changes"],
     decision = "forbidden",
     justification = "denied by dotfiles policy: git switch --discard-changes *",

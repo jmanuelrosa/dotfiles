@@ -372,3 +372,48 @@ def test_a_tool_other_than_bash_is_ignored():
 def test_invalid_hook_json_fails_open():
     result = subprocess.run([sys.executable, str(HOOK)], input="not json", capture_output=True, text=True)
     assert (result.returncode, result.stdout) == (0, "")
+
+
+SHA = "8b647a98f8b697ad286ba36b5a14fb0a957f6f0e"
+
+
+@pytest.mark.parametrize("command", [
+    f"gh api -X POST repos/o/r/git/refs -f ref=refs/heads/feature/SER-1411-domains-preview -f sha={SHA}",
+    f"gh api -X POST 'repos/o/r'/git/refs -f ref='refs/heads/feature/SER-1411-domains-preview' -f sha='{SHA}'",
+    f"gh api repos/o/r/git/refs -f ref=refs/heads/fix/gh-12-typo -f sha={SHA}",
+    f"gh api --method POST /repos/{{owner}}/{{repo}}/git/refs -F ref=refs/heads/chore/bump -F sha={SHA}",
+    f"glab api -X POST projects/:id/repository/branches -f branch=feature/SER-1411-domains-preview -f ref={SHA}",
+    f"glab api projects/group%2Fproject/repository/branches -f branch=fix/gh-12-typo -f ref={SHA}",
+])
+def test_api_creates_a_conventional_branch_at_an_existing_commit(command):
+    assert tier(command) == ALLOW
+
+
+@pytest.mark.parametrize(("command", "expected"), [
+    (f"gh api repos/o/r/git/refs -f ref=refs/heads/main -f sha={SHA}", BLOCK),
+    (f"gh api repos/o/r/git/refs -f ref=refs/heads/release/v1 -f sha={SHA}", BLOCK),
+    (f"gh api repos/o/r/git/refs -f ref=refs/tags/v1 -f sha={SHA}", BLOCK),
+    ("gh api repos/o/r/git/refs -f ref=refs/heads/feature/x -f sha=8b647a9", BLOCK),
+    (f"gh api repos/o/r/git/refs -f ref=refs/heads/feature/x -f sha={SHA} -F force=true", BLOCK),
+    (f"gh api repos/o/r/git/refs -f ref=refs/heads/feature/x -f ref=refs/heads/feature/y -f sha={SHA}", BLOCK),
+    ("gh api repos/o/r/git/refs -f ref=refs/heads/feature/x -F sha=@sha.txt", BLOCK),
+    ("gh api repos/o/r/git/refs --input body.json", BLOCK),
+    (f"gh api -X PATCH repos/o/r/git/refs/heads/feature/x -f sha={SHA}", BLOCK),
+    ("gh api -X DELETE repos/o/r/git/refs/heads/feature/x", BLOCK),
+    (f"gh api -X PUT repos/o/r/git/refs -f ref=refs/heads/feature/x -f sha={SHA}", BLOCK),
+    (f"gh api repos/o/r/git/refs -f ref=refs/heads/feature/x -f sha={SHA}; gh auth token", BLOCK),
+    (f"glab api projects/1/repository/branches -f branch=main -f ref={SHA}", BLOCK),
+    (f"glab api projects/1/repository/branches -f branch=refs/heads/feature/x -f ref={SHA}", BLOCK),
+    ("glab api projects/1/repository/branches -f branch=feature/x -f ref=main", BLOCK),
+    (f"glab api projects/1/repository/branches -f branch=feature/x -f ref={SHA} -f protected=true", BLOCK),
+    (f"glab api -X PUT projects/1/repository/branches/feature%2Fx -f ref={SHA}", BLOCK),
+    ("glab api -X DELETE projects/1/repository/branches/feature%2Fx", BLOCK),
+    (f"glab api projects/1/repository/tags -f tag_name=v1 -f ref={SHA}", BLOCK),
+    (f"gh api repos/o/r/git/refs -f branch=feature/x -f ref={SHA}", BLOCK),
+    (f"glab api --hostname example.invalid projects/1/repository/branches -f branch=feature/x -f ref={SHA}", ASK),
+    ("gh api repos/o/r/git/refs -f ref=refs/heads/feature/x -f sha=$SHA", BLOCK),
+    (f"gh api --hostname example.invalid repos/o/r/git/refs -f ref=refs/heads/feature/x -f sha={SHA}", ASK),
+    (f"GH_HOST=example.invalid gh api repos/o/r/git/refs -f ref=refs/heads/feature/x -f sha={SHA}", ASK),
+])
+def test_the_branch_creation_allowance_covers_nothing_else(command, expected):
+    assert tier(command) == expected
