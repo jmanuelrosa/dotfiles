@@ -695,8 +695,7 @@
     "excludedCommands": [
       "cf *",
       "wrangler *",
-      "work-worktree *",
-      "docker compose *"
+      "work-worktree *"
     ]
   },
   "feedbackSurveyRate": 0,

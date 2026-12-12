@@ -173,7 +173,7 @@ def test_pi_sandbox_is_declared_in_the_packages_pi_loads():
 
 
 def test_only_the_requested_commands_are_exempted():
-    assert pi_sandbox()["excludedCommands"] == ["cf *", "wrangler *", "work-worktree *", "docker compose *"]
+    assert pi_sandbox()["excludedCommands"] == ["cf *", "wrangler *", "work-worktree *"]
 
 
 def test_the_role_links_the_sandbox_config_into_place():
