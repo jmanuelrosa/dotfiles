@@ -110,7 +110,8 @@ DUPLICATION = (
     "u2013",
     "no-verify",
     "Co-Authored-By",
-    "rev-parse",
+    "--show-toplevel",
+    "hooks/pre-commit",
     "package.json",
 )
 
@@ -739,7 +740,7 @@ def guarded_call(runner, env=None, session_error=False, *, command="echo harmles
     return run_in_node(runner, f"""
     const {{ default: register }} = await import({json.dumps(str(runner))});
     const handlers = new Map();
-    register({{ on: (event, handler) => handlers.set(event, handler) }});
+    register({{ on: (event, handler) => handlers.set(event, handler), registerCommand: () => {{}} }});
     const ctx = {{ cwd: {json.dumps(None if cwd is None else str(cwd))} ?? process.cwd(), sessionManager: {{ getBranch: {session} }} }};
     const result = await handlers.get("tool_call")(
       {{ type: "tool_call", toolName: "bash", input: {{ command: {json.dumps(command)} }} }}, ctx,
@@ -842,7 +843,7 @@ def test_a_missing_prompt_gate_stops_the_prompt(isolated_runner):
     result = run_in_node(isolated_runner, """
     const { default: register } = await import(""" + json.dumps(str(isolated_runner)) + """);
     const handlers = new Map();
-    register({ on: (event, handler) => handlers.set(event, handler) });
+    register({ on: (event, handler) => handlers.set(event, handler), registerCommand: () => {} });
     const notices = [];
     const ctx = { cwd: process.cwd(), ui: { notify: (message) => notices.push(message) } };
     const result = await handlers.get("input")({ text: "hello", source: "interactive" }, ctx);
@@ -1003,7 +1004,7 @@ def asked_call(runner, has_ui, answer=False):
     return run_in_node(runner, f"""
     const {{ default: register }} = await import({json.dumps(str(runner))});
     const handlers = new Map();
-    register({{ on: (event, handler) => handlers.set(event, handler) }});
+    register({{ on: (event, handler) => handlers.set(event, handler), registerCommand: () => {{}} }});
     const asked = [];
     const ctx = {{
       cwd: process.cwd(), hasUI: {json.dumps(has_ui)},
@@ -1046,8 +1047,9 @@ def transcript_events(runner, entries, listed):
     return run_in_node(runner, f"""
     const {{ default: register }} = await import({json.dumps(str(runner))});
     const handlers = new Map();
-    register({{ on: (event, handler) => handlers.set(event, handler) }});
-    await handlers.get("before_agent_start")({{ systemPromptOptions: {{ skills: {json.dumps(listed)} }} }}, {{}});
+    register({{ on: (event, handler) => handlers.set(event, handler), registerCommand: () => {{}} }});
+    await handlers.get("before_agent_start")({{ systemPromptOptions: {{ skills: {json.dumps(listed)} }} }},
+      {{ sessionManager: {{ getBranch: () => [] }} }});
     const {{ readFileSync }} = await import("node:fs");
     const path = await writeTranscript({{ cwd: "/", sessionManager: {{ getBranch: () => {json.dumps(entries)} }} }});
     process.stdout.write(JSON.stringify(readFileSync(path, "utf8").trim().split("\\n").map((line) => JSON.parse(line))));
@@ -1096,11 +1098,16 @@ def session_runner(runner, table):
     return runner
 
 
-def run_handlers(runner, body):
+def run_handlers(runner, body, api="{}"):
     return run_in_node(runner, f"""
     const {{ default: register }} = await import({json.dumps(str(runner))});
     const handlers = new Map();
-    register({{ on: (event, handler) => handlers.set(event, handler) }});
+    const commands = new Map();
+    register({{
+      on: (event, handler) => handlers.set(event, handler),
+      registerCommand: (name, command) => commands.set(name, command.handler),
+      ...{api},
+    }});
     const notices = [];
     const theme = {{ fg: (_c, text) => text, bold: (text) => text }};
     const ui = {{ notify: (message, level) => notices.push([message, level]), setStatus: () => {{}}, theme }};
@@ -1165,7 +1172,7 @@ def test_an_interrupted_turn_has_no_recap(recap_runner):
 def test_a_prompt_hooks_context_reaches_the_next_run(isolated_runner):
     write_test_gate(isolated_runner, 'print(\'{"systemMessage":"for you","hookSpecificOutput":{"additionalContext":"for the model"}}\')')
     outcome = run_handlers(isolated_runner, """
-    const ctx = { cwd: process.cwd(), ui, sessionManager: { getSessionId: () => "s1" } };
+    const ctx = { cwd: process.cwd(), ui, sessionManager: { getSessionId: () => "s1", getBranch: () => [] } };
     const input = await handlers.get("input")({ text: "hello", source: "interactive" }, ctx);
     const first = await handlers.get("before_agent_start")({ systemPromptOptions: { skills: [] } }, ctx);
     const second = await handlers.get("before_agent_start")({ systemPromptOptions: { skills: [] } }, ctx);
@@ -1187,3 +1194,236 @@ def test_the_context_percentage_is_published_where_the_nudge_reads_it(isolated_r
     """.replace("process.stdout", "process.stdout"))
     published = Path(tempfile.gettempdir()) / "claude-context-s-1.json"
     assert json.loads(published.read_text()) == {"pct": 42}
+
+
+@pytest.fixture
+def teammate_product(tmp_path):
+    root = tmp_path / "product"
+    repo = root / "repo"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    store = root / ".teammate"
+    store.mkdir()
+    (store / "PROFILE.md").write_text("# Product\n")
+    return repo, store
+
+
+def teammate_run(runner, cwd, body):
+    session_runner(runner, {})
+    return run_handlers(runner, f"""
+    const skill = '/skills/teammate/SKILL.md';
+    const invocation = `<skill name="teammate" location="${{skill}}">\\nTeammate instructions\\n</skill>`;
+    const entries = [];
+    const prompts = [];
+    let answer = true;
+    let idle = true;
+    let aborted = false;
+    const toolSource = new Map(["read", "ls", "grep", "find", "write", "edit"].map(name => [name, {{
+      source: "builtin", path: `builtin:${{name}}`,
+    }}]));
+    const ctx = {{ cwd: {json.dumps(str(cwd))}, hasUI: true, model: {{ provider: "anthropic" }},
+      isIdle: () => idle, abort: () => {{ aborted = true; }},
+      sessionManager: {{ getBranch: () => entries }},
+      ui: {{ ...ui, confirm: async (title, body) => {{ prompts.push([title, body]); return answer; }} }} }};
+    const user = (content) => entries.push({{ type: "message", message: {{ role: "user", content }} }});
+    const call = (toolName, input, parentToolCallId) => handlers.get("tool_call")(
+      {{ type: "tool_call", toolName, input, parentToolCallId }}, ctx).then(result => result ?? null);
+    const start = (prompt) => handlers.get("before_agent_start")({{ messageType: "user", prompt }}, ctx);
+    const write = (path, content = "Verified finding") => call("write", {{ path, content }});
+    const report = (result) => process.stdout.write(JSON.stringify({{ result, prompts, notices }}));
+    {body}
+    """, api="""{
+      appendEntry: (customType, data) => entries.push({ type: "custom", customType, data }),
+      getCommands: () => [{ name: "skill:teammate", source: "skill", sourceInfo: { path: skill } }],
+      getAllTools: () => Array.from(toolSource, ([name, sourceInfo]) => ({ name, sourceInfo })),
+    }""")
+
+
+def test_teammate_activation_survives_followups_until_explicit_idle_exit(isolated_runner, teammate_product):
+    repo, _ = teammate_product
+    result = teammate_run(isolated_runner, repo, """
+    const normal = await write("outside.md");
+    entries.push({ type: "message", message: { role: "assistant", content: invocation } });
+    user(`What does this example mean? ${invocation}`);
+    const quoted = await write("outside.md");
+    user(invocation);
+    for (let i = 0; i < 32; i++) user("follow-up");
+    idle = false;
+    await commands.get("teammate-exit")("", ctx);
+    const active = await write("outside.md");
+    idle = true;
+    await commands.get("teammate-exit")("", ctx);
+    const exited = await write("outside.md");
+    user(invocation);
+    report({ normal, quoted, active, exited, reentered: await write("outside.md") });
+    """)
+    states = result["result"]
+    assert states["normal"] is states["quoted"] is states["exited"] is None
+    assert states["active"]["block"] and states["reentered"]["block"]
+    assert not result["prompts"]
+
+
+def test_teammate_confirms_each_exact_note_write_and_edit(isolated_runner, teammate_product):
+    repo, store = teammate_product
+    note = store / "note.md"
+    note.write_text("old")
+    result = teammate_run(isolated_runner, repo, """
+    user(invocation);
+    const input = { path: "../.teammate/topics/new.md", content: "Verified finding" };
+    const approved = await call("write", input);
+    const editInput = { path: "../.teammate/note.md", edits: [{ oldText: "old", newText: "new" }] };
+    const edit = await call("edit", editInput);
+    const { createWriteTool, createEditTool } = await import("@earendil-works/pi-coding-agent");
+    if (!approved) await createWriteTool(ctx.cwd).execute("test-write", input);
+    if (!edit) await createEditTool(ctx.cwd).execute("test-edit", editInput);
+    answer = false;
+    const refused = await write("../.teammate/topics/new.md");
+    report({ approved, edit, refused, path: input.path });
+    """)
+    saved = result["result"]
+    assert saved["approved"] is saved["edit"] is None
+    assert saved["path"] == str(store.resolve() / "topics/new.md")
+    assert saved["refused"]["block"] is True
+    assert len(result["prompts"]) == 3
+    assert str(store.resolve() / "topics/new.md") in result["prompts"][0][1]
+    assert "Verified finding" in result["prompts"][0][1]
+    assert '"old"' in result["prompts"][1][1] and '"new"' in result["prompts"][1][1]
+    assert (store / "topics/new.md").read_text() == "Verified finding"
+    assert note.read_text() == "new"
+
+
+def test_teammate_uses_the_main_checkouts_store_from_a_linked_worktree(isolated_runner, teammate_product):
+    repo, store = teammate_product
+    worktree = repo.parent.parent / "linked"
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "--orphan", str(worktree)], check=True)
+    store_path = json.dumps(str(store.resolve() / "note.md"))
+    result = teammate_run(isolated_runner, worktree, f"""
+    user(invocation);
+    report(await write({store_path}));
+    """)
+    assert result["result"] is None
+    assert len(result["prompts"]) == 1
+    assert str(store.resolve()) in result["prompts"][0][1]
+
+
+def test_teammate_rechecks_a_note_path_after_approval(isolated_runner, teammate_product):
+    repo, _ = teammate_product
+    result = teammate_run(isolated_runner, repo, """
+    user(invocation);
+    ctx.ui.confirm = async () => {
+      const { symlinkSync } = await import("node:fs");
+      symlinkSync(ctx.cwd, `${ctx.cwd}/../.teammate/topics`);
+      return true;
+    };
+    report(await write("../.teammate/topics/note.md"));
+    """)
+    assert result["result"]["block"] is True
+    assert not (repo / "note.md").exists()
+
+
+def test_teammate_requires_verifiable_mode_store_and_confirmation(isolated_runner, teammate_product):
+    repo, store = teammate_product
+    result = teammate_run(isolated_runner, repo, """
+    const getBranch = ctx.sessionManager.getBranch;
+    ctx.sessionManager.getBranch = () => { throw new Error("branch unavailable"); };
+    const unknownBranch = await write("../.teammate/note.md");
+    ctx.sessionManager.getBranch = getBranch;
+    user('/skill:teammate save');
+    const unexpanded = await write("../.teammate/note.md");
+    user(invocation);
+    ctx.hasUI = false;
+    const headless = await write("../.teammate/note.md");
+    ctx.hasUI = true;
+    answer = "yes";
+    const malformed = await write("../.teammate/note.md");
+    ctx.ui.confirm = async () => { throw new Error("confirmation unavailable"); };
+    const unavailable = await write("../.teammate/note.md");
+    const { unlinkSync } = await import("node:fs");
+    unlinkSync(`${ctx.cwd}/../.teammate/PROFILE.md`);
+    const missingStore = await write("../.teammate/note.md");
+    report([unknownBranch, unexpanded, headless, malformed, unavailable, missingStore]);
+    """)
+    assert all(item and item["block"] for item in result["result"])
+    assert len(result["prompts"]) == 1
+    assert not (store / "note.md").exists()
+
+
+def test_teammate_refuses_other_stores_and_indirect_paths(isolated_runner, teammate_product):
+    repo, store = teammate_product
+    (repo / ".teammate").mkdir()
+    outside = repo / "outside.md"
+    outside.write_text("untouched")
+    (store / "link.md").symlink_to(outside)
+    (store / "subdir").symlink_to(repo, target_is_directory=True)
+    os.link(outside, store / "hard.md")
+    result = teammate_run(isolated_runner, repo, """
+    user(invocation);
+    const paths = ["outside.md", ".teammate/other.md", "../.teammate-copy/note.md",
+      "../.teammate/../note.md", "../.teammate/link.md", "../.teammate/subdir/new.md",
+      "../.teammate/hard.md", "../.teammate/evals/answers.md"];
+    const calls = [];
+    for (const path of paths) calls.push(await write(path));
+    report(calls);
+    """)
+    assert all(item and item["block"] for item in result["result"])
+    assert not result["prompts"]
+
+
+def test_teammate_does_not_follow_a_symlinked_profile(isolated_runner, teammate_product):
+    repo, store = teammate_product
+    nearer = repo / ".teammate"
+    nearer.mkdir()
+    (nearer / "PROFILE.md").symlink_to(store / "PROFILE.md")
+    result = teammate_run(isolated_runner, repo, """
+    user(invocation);
+    report(await write("../.teammate/note.md"));
+    """)
+    assert result["result"]["block"] is True
+    assert not result["prompts"]
+
+
+def test_teammate_alternate_tool_routes_cannot_write(isolated_runner, teammate_product):
+    repo, _ = teammate_product
+    result = teammate_run(isolated_runner, repo, """
+    user(invocation);
+    const routes = ["bash", "Agent", "SubagentWorkflow", "codemode", "tool_search", "mcp__test__save", "pi__write"];
+    const calls = [];
+    for (const tool of routes) calls.push(await call(tool, { path: "../.teammate/note.md" }));
+    calls.push(await call("write", { path: "../.teammate/note.md", content: "nested" }, "parent"));
+    const shell = await handlers.get("user_bash")({ command: "echo harmless" }, ctx);
+    const read = await call("read", { path: "outside.md" });
+    toolSource.set("write", { source: "local", path: "/custom/write.ts" });
+    toolSource.set("read", { source: "local", path: "/custom/read.ts" });
+    calls.push(await write("../.teammate/note.md"), await call("read", { path: "outside.md" }));
+    report({ calls, shell, read });
+    """)
+    assert all(item and item["block"] for item in result["result"]["calls"])
+    assert result["result"]["shell"]["result"]["exitCode"] != 0
+    assert result["result"]["read"] is None
+    assert not result["prompts"]
+
+
+def test_teammate_stops_a_cursor_run_before_native_tools_are_reachable(isolated_runner, teammate_product):
+    repo, _ = teammate_product
+    result = teammate_run(isolated_runner, repo, """
+    ctx.model.provider = "cursor";
+    await start("ordinary conversation");
+    const normal = aborted;
+    await start(invocation);
+    const activation = aborted;
+    aborted = false;
+    user(invocation);
+    await start("follow-up");
+    const followUp = aborted;
+    aborted = false;
+    await handlers.get("context")({ messages: [] }, ctx);
+    const midRun = aborted;
+    const compact = await handlers.get("session_before_compact")({}, ctx);
+    const tree = await handlers.get("session_before_tree")({ preparation: { userWantsSummary: true } }, ctx);
+    const queued = await handlers.get("input")({ text: "/skill:teammate save", streamingBehavior: "steer" }, ctx);
+    report({ normal, activation, followUp, midRun, compact, tree, queued });
+    """)
+    assert result["result"] == {
+        "normal": False, "activation": True, "followUp": True, "midRun": True,
+        "compact": {"cancel": True}, "tree": {"cancel": True}, "queued": {"action": "handled"},
+    }

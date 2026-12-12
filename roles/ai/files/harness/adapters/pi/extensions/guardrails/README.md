@@ -20,13 +20,29 @@ Direct user-typed `@agent` starts do not emit an `Agent` tool call, so they inte
 The spawned agent's own tools still pass through guards when it loads normal extensions.
 It also exposes the shared rtk and Cursor footer statuses.
 
-The policy decisions remain in the Python hooks.
-This extension only translates events and maps hook exit status back to Pi.
+Shared policy decisions remain in the Python hooks.
+This extension translates events and maps hook exit status back to Pi.
 Guard execution fails closed when configuration, a hook process, or skill evidence is unavailable, or a hook returns an invalid response.
 Repair the reported failure and retry; reload Pi after hook-table changes.
 An unchecked call is never treated as allowed.
 Optional rtk rewriting remains best-effort and preserves the original command on failure.
 
+## Teammate write fence
+
+Start `/skill:teammate` while Pi is idle on Anthropic or OpenAI Codex.
+The fence stays on for follow-ups and on resume of the active branch until you run `/teammate-exit` while idle or switch to a branch without an active invocation.
+Cursor and unverified providers cannot run in this mode because their tool calls are not known to pass through Pi's gate.
+
+Only Pi's built-in file reads and searches, plus individually confirmed `write` and `edit` calls, are allowed.
+Shell commands, MCP, codemode, and delegated agents or workflows are blocked rather than trusted to be read-only.
+The confirmation shows the exact arguments, including the resolved path; it does not carry over to another call.
+The target must be a Markdown note under the nearest `.teammate/` with a regular `PROFILE.md` at the main checkout, its parent, or grandparent, never at or above `$HOME`.
+Without a verifiable existing profile, even a first-time `/skill:teammate init` write is refused; set up the profile outside the fenced session before saving notes.
+Linked and special files and the private `evals/` directory are not valid targets.
+
+This fence controls agent tool calls, not trusted extensions, commands the user runs independently, or concurrent changes by other local processes.
+
 ## Verification
 
 Adapter behavior and policy-boundary checks are covered by `lib/python/tests/test_pi_guardrails.py`.
+The teammate tests drive Pi event handlers and use real Git worktrees and Pi file tools in temporary directories, without calling a model provider or changing live settings.

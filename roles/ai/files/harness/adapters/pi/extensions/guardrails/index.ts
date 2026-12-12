@@ -1,15 +1,15 @@
 /**
  * guardrails - Claude Code's hooks, running in Pi.
  *
- * An adapter and nothing else. Every decision is made by the python scripts under
- * roles/ai/files/harness/hooks/, which Claude Code runs as hooks and which carry their own pytest
- * suite. This file maps Pi's events onto the JSON they read on stdin and maps their answers back:
+ * Shared hook decisions are made by the Python scripts under roles/ai/files/harness/hooks/,
+ * which Claude Code runs as hooks and which carry their own pytest suite.
+ * This file maps Pi's events onto the JSON they read on stdin and maps their answers back:
  * `tool_call` for PreToolUse, `input` for UserPromptSubmit, `session_start` for SessionStart and
  * `agent_settled` for Stop. Nothing here parses a command, counts a dash, or
  * knows which lint a project runs: a second copy of any of that is a copy that drifts, and the
  * python half is the tested one.
  *
- * Four differences between the harnesses are handled here, and each is why this file exists:
+ * Differences between the harnesses are handled here:
  *
  * - Pi's `edit` carries an array of edits where Claude's carries one pair. The oldText and newText
  *   halves are joined before the hook sees them, which preserves its delta rule: a call is blocked
@@ -57,15 +57,16 @@
  *
  * Gate failures refuse the call: a check that could not run is not permission to proceed.
  * Optional rtk rewriting stays best-effort and leaves the original command unchanged on failure.
- * These gates complement the sandbox; they do not cover another provider's native host tools.
+ * The teammate fence is Pi-specific because Pi does not load skill-scoped Claude hooks.
+ * It refuses teammate runs on providers whose tool routing is not covered by Pi's gate.
  */
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { unlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -611,6 +612,123 @@ async function guard(event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolC
   return undefined;
 }
 
+const TEAMMATE_EXIT = "teammate-exit";
+const TEAMMATE_STORE = ".teammate";
+const TEAMMATE_READ_TOOLS = new Set(["read", "ls", "find", "grep"]);
+const TEAMMATE_PROVIDERS = new Set(["anthropic", "openai-codex"]);
+const TEAMMATE_MODEL_REFUSAL = "teammate needs a Pi-routed model (Anthropic or OpenAI Codex). Switch models or run /teammate-exit.";
+const TEAMMATE_TOOL_REFUSAL = "teammate is read-only except for confirmed note writes through Pi's write or edit tool.";
+
+function teammateRouted(ctx: ExtensionContext): boolean {
+  return TEAMMATE_PROVIDERS.has(ctx.model?.provider ?? "");
+}
+
+function teammateInvocation(text: string): boolean {
+  return /^(?:\/skill:teammate(?:\s|$)|<skill name="teammate"(?:[ >]|$))/.test(text);
+}
+
+type TeammateMode = "off" | "active" | "unverified" | "unavailable";
+
+function teammateMode(pi: ExtensionAPI, ctx: ExtensionContext, prompt?: string): TeammateMode {
+  const classify = (text: string): TeammateMode => {
+    const skill = pi.getCommands().find((command) => command.source === "skill" && command.name === "skill:teammate");
+    return skill && text.startsWith(`<skill name="teammate" location="${skill.sourceInfo.path}">\n`)
+      ? "active" : "unverified";
+  };
+  try {
+    // The expanded prompt is not in the branch yet at before_agent_start.
+    if (prompt && teammateInvocation(prompt)) return classify(prompt);
+    const entries = ctx.sessionManager.getBranch();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i];
+      if (entry.type === "custom" && entry.customType === TEAMMATE_EXIT) return "off";
+      if (entry.type !== "message" || entry.message.role !== "user") continue;
+      const text = textOf(entry.message.content);
+      if (teammateInvocation(text)) return classify(text);
+    }
+    return "off";
+  } catch {
+    return "unavailable";
+  }
+}
+
+function teammateStore(cwd: string): string {
+  // Use the main checkout even in a linked worktree. A process-level GIT_DIR must not pick a product.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")));
+  const output = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+    cwd, env, encoding: "utf8", timeout: REWRITE_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"],
+  }).replace(/\r?\n$/, "");
+  if (!isAbsolute(output) || /[\r\n]/.test(output)) throw new Error("teammate could not resolve the main checkout.");
+  const common = realpathSync(output);
+  if (basename(common) !== ".git") throw new Error("teammate could not resolve the main checkout.");
+
+  const home = realpathSync(homedir());
+  let root = dirname(common);
+  for (let i = 0; i < 3 && root !== dirname(root); i++, root = dirname(root)) {
+    const fromRootToHome = relative(root, home);
+    if (fromRootToHome.split(sep)[0] !== "..") break;
+    const store = join(root, TEAMMATE_STORE);
+    const dir = lstatSync(store, { throwIfNoEntry: false });
+    if (!dir) continue;
+    if (!dir.isDirectory()) throw new Error("teammate store is not a real directory.");
+    const profile = lstatSync(join(store, "PROFILE.md"), { throwIfNoEntry: false });
+    if (!profile) continue;
+    if (!profile.isFile() || profile.nlink !== 1) throw new Error("teammate profile is not a regular, unlinked file.");
+    return store;
+  }
+  throw new Error("teammate could not verify a product store with PROFILE.md.");
+}
+
+function teammateNote(cwd: string, requested: string): string {
+  const store = teammateStore(cwd);
+  const target = resolve(realpathSync(cwd), expandHome(requested));
+  const path = relative(store, target);
+  const parts = path.split(sep);
+  if (!path || isAbsolute(path) || parts[0] === ".." || parts[0].toLowerCase() === "evals" || !path.endsWith(".md")) {
+    throw new Error(`teammate can only save Markdown notes inside ${store} (excluding evals).`);
+  }
+  let current = store;
+  for (const [index, part] of parts.entries()) {
+    current = join(current, part);
+    const info = lstatSync(current, { throwIfNoEntry: false });
+    if (info && (index === parts.length - 1 ? !info.isFile() || info.nlink !== 1 : !info.isDirectory())) {
+      throw new Error("teammate will not write through links or to special files.");
+    }
+  }
+  return target;
+}
+
+async function teammateGuard(pi: ExtensionAPI, event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallEventResult | undefined> {
+  const mode = teammateMode(pi, ctx);
+  if (mode === "off") return guard(event, ctx);
+  if (mode === "unavailable") return { block: true, reason: "teammate session unavailable; the write fence cannot be verified." };
+  const tool = pi.getAllTools().find(({ name }) => name === event.toolName);
+  if (event.parentToolCallId || tool?.sourceInfo.source !== "builtin" || tool.sourceInfo.path !== `builtin:${event.toolName}`) {
+    return { block: true, reason: TEAMMATE_TOOL_REFUSAL };
+  }
+  if (TEAMMATE_READ_TOOLS.has(event.toolName)) return undefined;
+  if (mode !== "active" || !teammateRouted(ctx)) {
+    return { block: true, reason: "teammate cannot verify an active, Pi-routed invocation." };
+  }
+  if (!isToolCallEventType("write", event) && !isToolCallEventType("edit", event)) {
+    return { block: true, reason: TEAMMATE_TOOL_REFUSAL };
+  }
+  const target = teammateNote(ctx.cwd, event.input.path);
+  // Pin the exact path passed to Pi's file tool rather than checking one spelling and writing another.
+  event.input.path = target;
+  const refusal = await guard(event, ctx);
+  if (refusal) return refusal;
+  const preview = JSON.stringify(event.input, null, 2);
+  if (!ctx.hasUI || await ctx.ui.confirm(`Allow teammate to ${event.toolName} this note?`, preview, { signal: ctx.signal }) !== true) {
+    return { block: true, reason: "teammate note save was not explicitly approved." };
+  }
+  if (ctx.signal?.aborted || !teammateRouted(ctx) || teammateMode(pi, ctx) !== "active" ||
+      preview !== JSON.stringify(event.input, null, 2) || teammateNote(ctx.cwd, target) !== target) {
+    return { block: true, reason: "teammate could not reverify the approved note save." };
+  }
+  return undefined;
+}
+
 /**
  * Claude's UserPromptSubmit gates, on Pi's `input`.
  *
@@ -828,6 +946,25 @@ function cursorStatus(ctx: ExtensionContext): string | undefined {
 }
 
 export default function (pi: ExtensionAPI) {
+  const unsafeTeammateModel = (ctx: ExtensionContext, prompt?: string) =>
+    !teammateRouted(ctx) && teammateMode(pi, ctx, prompt) !== "off";
+  const stopUnsafeTeammateRun = (ctx: ExtensionContext) => {
+    ctx.abort();
+    ctx.ui.notify(TEAMMATE_MODEL_REFUSAL, "warning");
+  };
+
+  pi.registerCommand(TEAMMATE_EXIT, {
+    description: "Exit teammate read-only mode on the current session branch",
+    handler: async (_args, ctx) => {
+      if (!ctx.isIdle()) {
+        ctx.ui.notify("Wait for teammate to finish or abort the run before exiting its write fence.", "warning");
+        return;
+      }
+      pi.appendEntry(TEAMMATE_EXIT);
+      ctx.ui.notify("Exited teammate mode.", "info");
+    },
+  });
+
   const paint = (ctx: ExtensionContext) => {
     try {
       // Both segments together, because both are pure reads of state pi already holds. Neither
@@ -844,7 +981,11 @@ export default function (pi: ExtensionAPI) {
     await sessionStart((event as { reason?: string }).reason, ctx);
   });
 
-  pi.on("before_agent_start", async (event) => {
+  pi.on("before_agent_start", async (event, ctx) => {
+    if (unsafeTeammateModel(ctx, event.messageType === "user" ? event.prompt : undefined)) {
+      stopUnsafeTeammateRun(ctx);
+      return;
+    }
     rememberSkills(event.systemPromptOptions?.skills);
     if (!pendingContext.length) return undefined;
     const content = pendingContext.splice(0).join("\n\n");
@@ -864,9 +1005,28 @@ export default function (pi: ExtensionAPI) {
   // `event.model`, since agent-session assigns the new model before it emits this event.
   pi.on("model_select", async (_event, ctx) => paint(ctx));
 
+  // Recheck before every request, not just at run start: the selected provider can change.
+  pi.on("context", async (_event, ctx) => {
+    if (unsafeTeammateModel(ctx)) stopUnsafeTeammateRun(ctx);
+  });
+
+  pi.on("session_before_compact", async (_event, ctx) => {
+    if (unsafeTeammateModel(ctx)) return { cancel: true };
+  });
+
+  pi.on("session_before_tree", async (event, ctx) => {
+    if (event.preparation.userWantsSummary && unsafeTeammateModel(ctx)) return { cancel: true };
+  });
+
+  pi.on("user_bash", async (_event, ctx) => {
+    if (teammateMode(pi, ctx) !== "off") {
+      return { result: { output: TEAMMATE_TOOL_REFUSAL, exitCode: 1, cancelled: false, truncated: false } };
+    }
+  });
+
   pi.on("tool_call", async (event, ctx) => {
     try {
-      return await guard(event, ctx);
+      return await teammateGuard(pi, event, ctx);
     } catch (error) {
       return { block: true, reason: `Guardrails failed: ${error instanceof Error ? error.message : String(error)}` };
     }
@@ -874,6 +1034,10 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("input", async (event, ctx) => {
     try {
+      if (event.streamingBehavior && teammateInvocation(event.text)) {
+        ctx.ui.notify("Start teammate when Pi is idle so the write fence is in place before its first turn.", "warning");
+        return { action: "handled" };
+      }
       return await guardPrompt(event, ctx);
     } catch (error) {
       ctx.ui.notify(`Guardrails failed: ${error instanceof Error ? error.message : String(error)}`, "error");
