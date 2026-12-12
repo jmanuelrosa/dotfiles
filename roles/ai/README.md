@@ -50,7 +50,8 @@ Claude's `settings.json` is merged key by key rather than written whole, because
 `AGENT_CATALOG.commit` is the catalog commit the committed harness renders and this repository's tests are known to match.
 CI fetches exactly that commit, never main, so a catalog change reaches dotfiles CI only through a PR that bumps the pin.
 That PR re-renders the harness against the new commit in the same change: run `make harness` with `AGENT_CATALOG` pointing at a checkout of it, then `make test`.
-Provisioning is unaffected, since the role keeps cloning main for development.
+Provisioning still clones main for development, but installs the unsandboxed `work-worktree` helper from `AGENT_CATALOG.commit`.
+When bumping the commit, verify the helper and refresh `WORK_WORKTREE.checksum` with the SHA-256 of `bundles/work/skills/to-build/scripts/new-worktree.sh` at that commit.
 
 ## Kura
 

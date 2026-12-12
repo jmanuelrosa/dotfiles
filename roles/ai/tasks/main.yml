@@ -52,16 +52,13 @@
     update: false
   register: agent_catalog
 
-# A copy, not a link: every harness runs work-worktree outside its sandbox, so it must live
-# where no sandbox writes. A link into the catalog would let a session working there rewrite
-# what it then runs unsandboxed; a copy changes only when this role runs.
+# The helper runs outside the sandbox, so an editable catalog checkout cannot supply it.
 - name: Install the work bundle's worktree script outside every sandbox
-  ansible.builtin.copy:
-    src: "{{ AGENT_CATALOG.path }}/bundles/work/skills/to-build/scripts/new-worktree.sh"
+  ansible.builtin.get_url:
+    url: "{{ WORK_WORKTREE.url }}"
     dest: "{{ HOME }}/.local/bin/work-worktree"
-    remote_src: true
+    checksum: "{{ WORK_WORKTREE.checksum }}"
     mode: "0755"
-  when: not (ansible_check_mode and agent_catalog is changed)
 
 - name: Link kura's catalog and machine config
   ansible.builtin.file:
