@@ -7,7 +7,7 @@ Work-only role. Runs only when `profile=work`.
 - Installs the `acli` (Atlassian) formula and the `spacectl` (Spacelift) cask from `BREW_PACKAGES` (with the `atlassian/homebrew-acli` and `spacelift-io/homebrew-spacelift` taps) through the shared `roles/brew/tasks/packages.yml`. Relies on `shell` / `coreutils` (which run before `work` in `profile_roles[work]`) for `fish` and `television`.
 - Checks that the `spacectl` profile named in `SPACELIFT_PROFILE` exists and prints the login command when it does not. See [Spacelift (spacectl)](#spacelift-spacectl).
 - Renders `~/.config/fish/conf.d/work-secrets.fish` from `templates/exports.fish.j2` (vault values that are safe to export, mode 0600). It holds no token. See [npm token](#npm-token).
-- Stores `DID_NPM_TOKEN` from the vault in the login keychain for the shell role's `npm_token` fish wrappers. See [npm token](#npm-token).
+- Stores separate GitLab package credentials in the login keychain for the shell role's `npm_token` fish wrappers. See [npm token](#npm-token).
 - Renders `~/.aws/config` from `templates/aws/config.j2` (the Didomi SSO session and every profile in the vault's `AWS_PROFILES`) and installs `session-manager-plugin`. See [AWS](#aws).
 - Symlinks each tool named in `WORK_SCRIPTS` into `~/.local/bin/`. See [Scripts](#scripts).
 - Renders `~/Library/Application Support/glab-cli/config.yml` from `templates/glab/config.yml.j2` (personal + work GitLab hosts) and verifies each host is authenticated. See [GitLab auth (glab)](#gitlab-auth-glab).
@@ -130,22 +130,17 @@ It needs no clone: both refs are already on the remote, so `--repo` and `--head`
 
 ## npm token
 
-`~/.npmrc` (from the `apps` role) expands `${DID_NPM_TOKEN}` for the Didomi GitLab package registry.
-Exporting the token from `conf.d` would hand it to every process the shell starts, agent tool calls included, so it lives in the login keychain instead and only a package-manager call sees it.
-The mechanism belongs to the `shell` role, which does the same for the personal `NPM_TOKEN`; this role only supplies its own token to it:
+Set `DID_NPM_TOKEN` in the work vault for publishing and `DID_NPM_READ_TOKEN` to a separate read-only GitLab package credential for private installs.
+The role mirrors them into separate login keychain items without writing the values to `work-secrets.fish`.
+Run `_npm_token work yarn install --immutable` from Fish for a private install.
+See the [npm_token wrapper](../shell/files/fish/functions/npm_token/README.md) for registry selection and the Didomi project alias.
 
-- It includes the shell role's [keychain_token.yml](../shell/tasks/keychain_token.yml) with `DID_NPM_TOKEN` and the `DID_NPM_TOKEN_KEYCHAIN` names. That file writes the item only when it differs from the vault, so a re-run reports no change, and it writes through `security -i` on stdin so the token never shows in `ps`. Every `security` call in it carries `no_log: true`, and it fails with a named error when the keychain is locked rather than writing blind.
-- `work-secrets.fish` appends the item to `NPM_TOKEN_KEYCHAIN_ITEMS`, the list the shell role's [npm_token](../shell/files/fish/functions/npm_token/README.md) wrappers (`npm`, `npx`, `pnpm`, `pnpx`, `bun`, `bunx`, `yarn`) read per call. That README covers the failure behaviour and what the wrappers do not reach.
-- It appends the same item a second time as `NPM_TOKEN`, scoped to `DID_NPM_TOKEN_AS_NPM_TOKEN_UNDER`. Didomi repos name `${NPM_TOKEN}` for the GitLab registry in their own `.npmrc` and `.yarnrc.yml`, so inside them the work token has to answer to that name; everywhere else `NPM_TOKEN` stays the personal one. A private `@didomi` install needs the explicit prefix: `_npm_token yarn install --immutable`.
-- The `work-secrets.fish` render carries `diff: false` because the copy on disk from before this move still holds the token. The glab config render carries it because glab writes a token into that file for a host logged in without `--use-keyring`.
-
-An empty `DID_NPM_TOKEN` in the vault deletes the keychain item and leaves it out of the list.
-Rotating the token is a vault edit followed by `make run-role ROLE=work PROFILE=work`.
+To rotate or remove a credential, edit the vault (use an empty value to remove it), run `make run-role ROLE=work PROFILE=work`, and restart Fish.
 
 ## Vars
 
 - `BREW_PACKAGES` (defaults/main.yml) — taps/formulas/casks for the work tooling.
-- `DID_NPM_TOKEN_KEYCHAIN` (defaults/main.yml): the login keychain `service` and `account` the npm token is stored under.
+- `DID_NPM_TOKEN_KEYCHAIN` and `DID_NPM_READ_TOKEN_KEYCHAIN` (defaults/main.yml): the separate login keychain items for publish and read-only credentials.
 - `DID_NPM_TOKEN_AS_NPM_TOKEN_UNDER` (defaults/main.yml): the directory below which the npm token is also handed over as `NPM_TOKEN`.
 - `SPACELIFT_PROFILE` (defaults/main.yml): the `spacectl` profile `alias` and the Spacelift account `endpoint` it logs in to.
 - `AWS_SSO_SESSION` (defaults/main.yml): the SSO session name, region and registration scopes written into `~/.aws/config`.

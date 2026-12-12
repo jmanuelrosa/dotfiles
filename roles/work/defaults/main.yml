@@ -42,12 +42,15 @@ WORK_SCRIPTS:
   - s-task
   - weekly-recap
 
-# Login keychain item holding DID_NPM_TOKEN. The role writes it from the vault and the
-# npm_token fish wrappers read it back per call, so the token is never exported.
+# Separate keychain items keep publish credentials out of private installs.
 DID_NPM_TOKEN_KEYCHAIN:
   service: dotfiles-did-npm-token
   account: "{{ USER }}"
 
-# Didomi repos read the GitLab token from NPM_TOKEN in their own .npmrc and .yarnrc.yml, so
-# under this directory the npm_token helper also hands DID_NPM_TOKEN's item over as NPM_TOKEN.
+DID_NPM_READ_TOKEN: ""
+DID_NPM_READ_TOKEN_KEYCHAIN:
+  service: dotfiles-did-npm-read-token
+  account: "{{ USER }}"
+
+# Didomi repos read the selected GitLab token from NPM_TOKEN in their own .npmrc and .yarnrc.yml.
 DID_NPM_TOKEN_AS_NPM_TOKEN_UNDER: "{{ HOME }}/Developer/work/didomi"

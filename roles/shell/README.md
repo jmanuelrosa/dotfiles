@@ -52,6 +52,8 @@ Tests remain under `files/fish/functions/tests/` and `lib/python/tests/`.
 - [config.fish](files/fish/config.fish): interactive startup and key bindings.
 - [Ghostty](files/ghostty/config) and [Starship](files/starship.toml): terminal and prompt configuration.
 - [Television](files/television/config.toml): picker configuration and vendored [cables](files/television/cable/); the role refreshes upstream channels, prunes those outside the allowlist, and generates Fish integration using the installed `tv` version.
-- [secrets.fish.j2](templates/secrets.fish.j2): registers `NPM_TOKEN`'s keychain item for the [npm_token](files/fish/functions/npm_token/README.md) wrappers, rendered with mode `0600`. The token itself is never exported: [keychain_token.yml](tasks/keychain_token.yml) mirrors it from the vault into the login keychain, and the work role reuses that file for `DID_NPM_TOKEN`.
+- [secrets.fish.j2](templates/secrets.fish.j2) registers the keychain items for the [npm_token](files/fish/functions/npm_token/README.md) wrappers without exporting credentials.
+  Use `NPM_TOKEN` in the vault for publishing and add a separate read-only `NPM_READ_TOKEN` for private installs.
+  [keychain_token.yml](tasks/keychain_token.yml) mirrors both into the login keychain.
 
 Installation modifies `/etc/shells` and the login shell, and channel updates require network access.

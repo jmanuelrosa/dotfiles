@@ -14,7 +14,9 @@ WRAPPED = ["npm", "npx", "pnpm", "pnpx", "bun", "bunx", "yarn"]
 TOKENS = [
     # role, conf.d template, vault variable, keychain names variable, render task
     ("shell", "secrets.fish.j2", "NPM_TOKEN", "NPM_TOKEN_KEYCHAIN", "Render fish secrets file from vault"),
+    ("shell", "secrets.fish.j2", "NPM_READ_TOKEN", "NPM_READ_TOKEN_KEYCHAIN", "Render fish secrets file from vault"),
     ("work", "exports.fish.j2", "DID_NPM_TOKEN", "DID_NPM_TOKEN_KEYCHAIN", "Render work secrets file from vault"),
+    ("work", "exports.fish.j2", "DID_NPM_READ_TOKEN", "DID_NPM_READ_TOKEN_KEYCHAIN", "Render work secrets file from vault"),
 ]
 
 
@@ -60,9 +62,9 @@ def test_each_role_mirrors_its_token_through_the_shared_tasks(role, template, va
 
 
 def test_the_role_defaults_name_distinct_keychain_items():
-    shell = yaml.safe_load((SHELL / "defaults/main.yml").read_text())["NPM_TOKEN_KEYCHAIN"]
-    work = yaml.safe_load((WORK / "defaults/main.yml").read_text())["DID_NPM_TOKEN_KEYCHAIN"]
-    assert shell["service"] != work["service"]
+    defaults = {role: yaml.safe_load((REPO / f"roles/{role}/defaults/main.yml").read_text()) for role in ("shell", "work")}
+    services = {defaults[role][names]["service"] for role, _, _, names, _ in TOKENS}
+    assert len(services) == len(TOKENS)
 
 
 def keychain_tasks():
@@ -134,38 +136,22 @@ def test_the_work_role_no_longer_carries_its_own_wrappers():
     assert not (WORK / "files/fish/functions/npm_token").exists()
 
 
-PUBLISH_COMMANDS = ["publish", "unpublish", "deprecate", "dist-tag", "owner", "access", "team", "token", "whoami"]
-
-
-def test_the_wrappers_hand_the_token_only_to_publishing_commands():
-    source = (WRAPPERS / "_npm_token.fish").read_text()
-    publish_only = source.index("if test $publish_only = true")
-    gate = source.index("if not contains -- $program npm pnpm bun yarn")
-    assert publish_only < gate < source.index("for item in $NPM_TOKEN_KEYCHAIN_ITEMS")
-    assert f'contains -- "$subcommand" {" ".join(PUBLISH_COMMANDS)}' in source
-
-
-def test_a_directory_scoped_item_overrides_the_unscoped_one():
-    source = (WRAPPERS / "_npm_token.fish").read_text()
-    assert "string split -m 3 : -- $item" in source
-    assert 'string match -q -- "$fields[4]/*" "$PWD"' in source
-    assert "for item in $unscoped $scoped" in source
-
-
 def test_yarn_never_sees_an_unset_token_variable():
     source = (WRAPPERS / "_npm_token.fish").read_text()
-    guard = source.index("if test $program = yarn")
+    guard = source.index('if test "$argv[1]" = yarn')
     assert 'set -q $variable; or set -fx $variable ""' in source[guard:]
     assert guard < source.index("command $argv")
 
 
-def test_didomi_repos_get_the_work_token_as_npm_token():
+def test_the_managed_npmrc_does_not_send_the_project_alias_to_npmjs():
+    source = (REPO / "roles/apps/files/.npmrc").read_text()
+    assert "//registry.npmjs.org/:_authToken=${PERSONAL_NPM_TOKEN}" in source
+    assert "${NPM_TOKEN}" not in source
+
+
+def test_the_work_template_registers_the_directory_for_project_token_aliases():
     source = (WORK / "templates/exports.fish.j2").read_text()
-    names = "DID_NPM_TOKEN_KEYCHAIN"
-    entry = f"NPM_TOKEN:{{{{ {names}.service }}}}:{{{{ {names}.account }}}}:{{{{ DID_NPM_TOKEN_AS_NPM_TOKEN_UNDER }}}}"
-    assert f"contains -- {entry} $NPM_TOKEN_KEYCHAIN_ITEMS" in source
-    assert f"or set -ga NPM_TOKEN_KEYCHAIN_ITEMS {entry}" in source
-    assert source.index(entry) < source.index("{% endif %}")
+    assert "set -g NPM_TOKEN_WORK_DIRECTORY {{ DID_NPM_TOKEN_AS_NPM_TOKEN_UNDER | quote }}" in source
     defaults = yaml.safe_load((WORK / "defaults/main.yml").read_text())
     assert defaults["DID_NPM_TOKEN_AS_NPM_TOKEN_UNDER"].startswith("{{ HOME }}/")
 

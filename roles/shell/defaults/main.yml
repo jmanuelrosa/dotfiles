@@ -46,8 +46,12 @@ TV_CABLE_ALLOWLIST:
   - fish-history
   - git-worktrees
 
-# Login keychain item holding NPM_TOKEN. The role writes it from the vault and the npm_token
-# fish wrappers read it back per call, so the token is never exported.
+# Separate keychain items keep publish credentials out of private installs.
 NPM_TOKEN_KEYCHAIN:
   service: dotfiles-npm-token
+  account: "{{ USER }}"
+
+NPM_READ_TOKEN: ""
+NPM_READ_TOKEN_KEYCHAIN:
+  service: dotfiles-npm-read-token
   account: "{{ USER }}"

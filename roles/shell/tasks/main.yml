@@ -222,3 +222,10 @@
     keychain_token_value: "{{ NPM_TOKEN }}"
     keychain_token_service: "{{ NPM_TOKEN_KEYCHAIN.service }}"
     keychain_token_account: "{{ NPM_TOKEN_KEYCHAIN.account }}"
+
+- name: Mirror NPM_READ_TOKEN into the login keychain
+  ansible.builtin.include_tasks: keychain_token.yml
+  vars:
+    keychain_token_value: "{{ NPM_READ_TOKEN }}"
+    keychain_token_service: "{{ NPM_READ_TOKEN_KEYCHAIN.service }}"
+    keychain_token_account: "{{ NPM_READ_TOKEN_KEYCHAIN.account }}"
