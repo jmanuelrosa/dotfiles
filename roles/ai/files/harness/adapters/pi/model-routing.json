@@ -13,6 +13,7 @@
     "haiku": "openai-codex/gpt-6-luna",
     "cursor/composer-2-5": "cursor/composer-latest",
     "anthropic/claude-fable-5-1": "openai-codex/gpt-6.2-astra",
+    "anthropic/claude-fable-5": "openai-codex/gpt-6.2-astra",
     "anthropic/claude-fable": "openai-codex/gpt-6.2-astra",
     "anthropic/claude-opus": "openai-codex/gpt-6.2-sol",
     "anthropic/claude-opus-5-5": "openai-codex/gpt-6.2-sol",
