@@ -7,9 +7,6 @@
   // Breadcrumbs
   "breadcrumbs.enabled": true,
 
-  // Style
-  "workbench.colorTheme": "GitHub Dark Dimmed",
-
   "editor.fontFamily": "FiraCode Nerd Font",
   "editor.fontLigatures": true,
   "editor.fontSize": 12,
@@ -112,4 +109,5 @@
     "https://spec.openapis.org/": true,
     "https://www.schemastore.org/": true
   },
+  "workbench.colorTheme": "GitHub Dark Dimmed",
 }

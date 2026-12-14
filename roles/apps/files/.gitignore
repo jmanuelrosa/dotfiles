@@ -8,7 +8,7 @@
 **/.claude/claude-kit.json
 **/.pi/agent-memory/
 **/docs/plans/
-.work/
+.work
 .work-archive/
 .worktrees/
 

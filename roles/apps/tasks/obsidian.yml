@@ -1,0 +1,63 @@
+---
+- name: Ensure the Obsidian vault and its dashboards folder exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ OBSIDIAN_VAULT }}"
+    - "{{ OBSIDIAN_VAULT }}/.obsidian"
+    - "{{ OBSIDIAN_VAULT }}/{{ OBSIDIAN_DASHBOARDS_DIR }}"
+
+- name: Copy the vault dashboards
+  ansible.builtin.copy:
+    src: obsidian/dashboards/
+    dest: "{{ OBSIDIAN_VAULT }}/{{ OBSIDIAN_DASHBOARDS_DIR }}/"
+    mode: "0600"
+
+# Obsidian warns that symlinks under .obsidian/ corrupt settings, so the managed keys are
+# merged into the vault's own files instead of linked from this repo.
+- name: Merge the managed vault settings
+  ansible.builtin.include_tasks:
+    file: obsidian-settings.yml
+    apply:
+      tags: [obsidian]
+  loop:
+    - path: "{{ OBSIDIAN_VAULT }}/.obsidian/app.json"
+      managed: "{{ lookup('ansible.builtin.file', 'obsidian/app.json') | from_json }}"
+    - path: "{{ OBSIDIAN_VAULT }}/.obsidian/core-plugins.json"
+      managed: "{{ lookup('ansible.builtin.file', 'obsidian/core-plugins.json') | from_json }}"
+  loop_control:
+    loop_var: obsidian_settings
+    label: "{{ obsidian_settings.path }}"
+
+# The registry exists once Obsidian has launched; registering the vault there spares the
+# "Open folder as vault" step. Its id is derived from the path so reruns add nothing.
+- name: Check whether Obsidian has created its vault registry
+  ansible.builtin.stat:
+    path: "{{ OBSIDIAN_REGISTRY_PATH }}"
+    get_checksum: false
+    get_mime: false
+  register: obsidian_registry_file
+
+- name: Read the Obsidian vault registry
+  ansible.builtin.slurp:
+    src: "{{ OBSIDIAN_REGISTRY_PATH }}"
+  register: obsidian_registry_raw
+  when: obsidian_registry_file.stat.exists
+
+- name: Register the vault with Obsidian
+  ansible.builtin.include_tasks:
+    file: obsidian-settings.yml
+    apply:
+      tags: [obsidian]
+  vars:
+    obsidian_settings:
+      path: "{{ OBSIDIAN_REGISTRY_PATH }}"
+      managed:
+        vaults: "{{ {(OBSIDIAN_VAULT | hash('sha1'))[:16]: {'path': OBSIDIAN_VAULT, 'ts': (now().timestamp() * 1000) | int, 'open': true}} }}"
+  when:
+    - obsidian_registry_file.stat.exists
+    - >-
+      OBSIDIAN_VAULT not in
+      ((obsidian_registry_raw.content | b64decode | from_json).get('vaults', {}).values() | map(attribute='path') | list)

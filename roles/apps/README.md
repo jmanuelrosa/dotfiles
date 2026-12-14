@@ -225,6 +225,25 @@ Bruno merges only the two macOS shortcuts, preserving its Windows bindings and o
 DBeaver currently has no custom keybindings; its custom-keybinding property is owned by `roles/apps/files/dbeaver/keybindings.prefs`, so make subsequent DBeaver shortcut changes there rather than in its UI.
 `BRUNO_PREFERENCES_PATH` and `DBEAVER_PREFERENCES_PATH` select the settings files; DBeaver defaults to `workspace6`.
 
+## Obsidian
+
+The vault at `OBSIDIAN_VAULT` (`~/Developer/brain`) is where every project's `.work/` notes live, one folder per company, so specs, tickets and decisions from every repo sit in one navigable tree.
+This repo is public, so it provides only the vault's settings and dashboards; the notes stay out of it.
+Each project keeps a `.work` symlink into the vault, created by the `vault_link` fish function, so agents write where they always did.
+The agent sandbox allows writes to the vault path, since a write through the symlink lands outside the repo.
+
+The tasks create the vault, copy `files/obsidian/dashboards/` into its `_dashboards/` folder, and merge the keys in `files/obsidian/app.json` and `core-plugins.json` into the vault's `.obsidian/`, preserving every other setting and keeping a local backup.
+Links are written as relative Markdown links, so agents and Git hosts can follow them, and `*.log.md` files are excluded from search and the graph.
+Once Obsidian has launched, the tasks also register the vault in its registry, so it appears in the vault switcher without the **Open folder as vault** step.
+A pending settings change needs Obsidian fully quit; run `make run-role ROLE=obsidian` and reopen it.
+
+Dashboards are overwritten on every run, so change them in `files/obsidian/dashboards/` rather than in Obsidian.
+`_dashboards/Home.md` embeds them all: initiatives, specs and research, and tickets grouped by company, plus the 50 most recently updated notes.
+The company is the vault's top-level folder, read from the path, so the dashboards work on notes that carry no frontmatter.
+
+The vault is not backed up by this role.
+Make it a private Git repository, or confirm your client agreements allow a cloud sync, before relying on it.
+
 ## Tab navigation
 
 Use visible tab order rather than recently used order.

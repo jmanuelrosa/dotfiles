@@ -1,0 +1,27 @@
+filters:
+  and:
+    - 'file.ext == "md"'
+    - 'file.folder != this.file.folder'
+    - not:
+        - 'file.name.endsWith(".log.md")'
+formulas:
+  company: 'file.path.split("/", 1).join("")'
+properties:
+  formula.company:
+    displayName: Company
+  file.folder:
+    displayName: Folder
+  file.mtime:
+    displayName: Updated
+views:
+  - type: table
+    name: Recently updated
+    limit: 50
+    sort:
+      - property: file.mtime
+        direction: DESC
+    order:
+      - file.name
+      - formula.company
+      - file.folder
+      - file.mtime

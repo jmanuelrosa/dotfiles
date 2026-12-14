@@ -46,6 +46,10 @@
   ansible.builtin.import_tasks: dbeaver.yml
   tags: [dbeaver]
 
+- name: Configure the Obsidian vault
+  ansible.builtin.import_tasks: obsidian.yml
+  tags: [obsidian]
+
 # After the Homebrew install above, which is what puts herdr on the PATH.
 - name: Publish herdr through Ovis
   ansible.builtin.import_tasks: ovis.yml
