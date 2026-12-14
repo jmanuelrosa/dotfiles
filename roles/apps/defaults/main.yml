@@ -56,6 +56,13 @@ BRUNO_SHORTCUT_PREFS:
 
 DBEAVER_PREFERENCES_PATH: "{{ HOME }}/Library/DBeaverData/workspace6/.metadata/.plugins/org.eclipse.core.runtime/.settings/org.eclipse.ui.workbench.prefs"
 
+# The vault holds client material, so this public repo provides only its settings and
+# dashboards, never the notes. The shell's OBSIDIAN_VAULT and the agent sandbox's write
+# allowance name the same path, which test_vault_link.py keeps in step.
+OBSIDIAN_VAULT: "{{ HOME }}/Developer/brain"
+OBSIDIAN_DASHBOARDS_DIR: _dashboards
+OBSIDIAN_REGISTRY_PATH: "{{ HOME }}/Library/Application Support/obsidian/obsidian.json"
+
 # The globally active gcloud configuration is what every process outside a
 # gcloud-profiles mapping falls back to (agent shells, IDEs, scripts), so it is
 # kept empty: an unmapped command fails for lack of an account or project
@@ -308,6 +315,7 @@ BREW_PACKAGES:
     - figma
     - notion
     - notion-cli
+    - obsidian
     - sf-symbols
     - tradingview
     - triage

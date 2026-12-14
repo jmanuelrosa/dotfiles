@@ -1,0 +1,39 @@
+---
+- name: Check whether the Obsidian settings file exists, {{ obsidian_settings.path | basename }}
+  ansible.builtin.stat:
+    path: "{{ obsidian_settings.path }}"
+    get_checksum: false
+    get_mime: false
+  register: obsidian_settings_file
+
+- name: Read the Obsidian settings file, {{ obsidian_settings.path | basename }}
+  ansible.builtin.slurp:
+    src: "{{ obsidian_settings.path }}"
+  register: obsidian_settings_raw
+  when: obsidian_settings_file.stat.exists
+
+- name: Merge only the managed keys into {{ obsidian_settings.path | basename }}
+  ansible.builtin.set_fact:
+    obsidian_settings_current: "{{ (obsidian_settings_raw.content | b64decode | from_json) if obsidian_settings_file.stat.exists else {} }}"
+    obsidian_settings_merged: >-
+      {{ ((obsidian_settings_raw.content | b64decode | from_json) if obsidian_settings_file.stat.exists else {})
+         | combine(obsidian_settings.managed, recursive=true) }}
+
+- name: Save the Obsidian settings file while Obsidian is quit, {{ obsidian_settings.path | basename }}
+  when: obsidian_settings_merged != obsidian_settings_current
+  block:
+    # Obsidian rewrites its settings from memory, so a write made while it runs is lost.
+    - name: Require Obsidian to be quit (pgrep must return 1, not running or an error)
+      ansible.builtin.command: pgrep -x Obsidian
+      register: obsidian_process
+      changed_when: false
+      failed_when: obsidian_process.rc != 1
+      check_mode: false
+
+    - name: Write the Obsidian settings file atomically with a local backup, {{ obsidian_settings.path | basename }}
+      ansible.builtin.copy:
+        dest: "{{ obsidian_settings.path }}"
+        content: "{{ obsidian_settings_merged | to_nice_json }}\n"
+        mode: "0600"
+        backup: true
+        unsafe_writes: false

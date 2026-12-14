@@ -51,7 +51,7 @@ automatically-unhide-macos-hidden-apps = true
 # even when they are invisible.
 # This config option is only available since 'config-version = 2'
 # Fallback value (if you omit the key): persistent-workspaces = []
-persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "AI",
+persistent-workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "AI", "Brain",
                           "Didomi", "Editors", "HTTPRest", "Mine", "Notion",
                           "Offtopic", "Pentla", "Records", "Slack", "Terminal",
                           "Vault", "Whatsapp", "TradingView",
@@ -90,6 +90,7 @@ gaps.outer.right =      0
     4 = ['MB16AHV', 'main']
     5 = ['MB16AHV', 'main']
     AI = ['MB16AHV', 'main']
+    Brain = ['MB16AHV', 'main']
     Didomi = ['MB16AHV', 'main']
     Editors = ['dell.*', 'main']
     HTTPRest = ['MB16AHV', 'main']
@@ -174,6 +175,7 @@ gaps.outer.right =      0
     alt-8 = 'workspace 8'
     alt-9 = 'workspace 9'
     alt-a = 'workspace AI'
+    alt-b = 'workspace Brain'
     alt-c = 'workspace Notion'
     alt-d = 'workspace Didomi'
     alt-e = 'workspace Editors'
@@ -199,6 +201,7 @@ gaps.outer.right =      0
     alt-shift-8 = 'move-node-to-workspace 8'
     alt-shift-9 = 'move-node-to-workspace 9'
     alt-shift-a = 'move-node-to-workspace AI'
+    alt-shift-b = 'move-node-to-workspace Brain'
     alt-shift-c = 'move-node-to-workspace Notion'
     alt-shift-d = 'move-node-to-workspace Didomi'
     alt-shift-e = 'move-node-to-workspace Editors'
@@ -304,3 +307,8 @@ gaps.outer.right =      0
 [[on-window-detected]]
 if.app-id = 'com.bitwarden.desktop'
 run= ["layout floating", 'move-node-to-workspace Vault']
+
+
+[[on-window-detected]]
+if.app-id = 'md.obsidian'
+run= ["layout tiling", 'move-node-to-workspace Brain']
