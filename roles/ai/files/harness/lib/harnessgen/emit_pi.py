@@ -244,7 +244,6 @@ def permissions(manifest):
     return {
         "debugLog": False,
         "permissionReviewLog": True,
-        "yoloMode": False,
         "shellTools": {},
         "authorizerChain": [],
         "piInfrastructureReadPaths": list(INFRASTRUCTURE_READ_PATHS),
