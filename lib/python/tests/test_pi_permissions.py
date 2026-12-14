@@ -407,10 +407,10 @@ def test_the_infrastructure_read_paths_are_the_harness_and_not_a_project():
         assert path.startswith(("~/.pi", "~/.claude", "/opt/homebrew")), path
 
 
-def test_yolo_mode_is_off_and_no_authorizer_can_decide_for_us():
-    """Both are opt-in seams that would move the decision away from the derived policy."""
+def test_permission_config_omits_yolo_mode_and_has_no_authorizers():
+    """Auto-approve is session-only, and the derived policy does not delegate decisions."""
     config = pi_permissions()
-    assert config["yoloMode"] is False
+    assert "yoloMode" not in config
     assert config["authorizerChain"] == []
 
 
