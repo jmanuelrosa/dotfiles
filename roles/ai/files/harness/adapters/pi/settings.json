@@ -40,7 +40,7 @@
   ],
   "followUpMode": "one-at-a-time",
   "hideThinkingBlock": true,
-  "lastChangelogVersion": "1.9.1",
+  "lastChangelogVersion": "1.10.0",
   "defaultTools": [
     "+codemode"
   ],
@@ -53,10 +53,10 @@
       "source": "npm:pi-sandbox",
       "extensions": []
     },
-    "npm:@gotgenes/pi-permission-system@42.2.0",
+    "npm:@gotgenes/pi-permission-system@52.0.0",
     "npm:pi-ask-user",
     "npm:@tintinweb/pi-subagents",
-    "npm:@mrclrchtr/supi-insights@14.2.0"
+    "npm:@mrclrchtr/supi-insights@20.2.0"
   ],
   "quietStartup": true,
   "sessionShareDestination": "gist",
@@ -78,7 +78,7 @@
     "{\"source\":\"npm:pi-cursor-sdk\",\"scope\":\"user\"}": "0.5.32",
     "{\"source\":\"npm:@gotgenes/pi-permission-system@41.0.0\",\"scope\":\"user\"}": "41.0.0",
     "{\"source\":\"npm:@tintinweb/pi-subagents\",\"scope\":\"user\"}": "0.26.3",
-    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.9.0",
+    "{\"source\":\"npm:pi-context-view\",\"scope\":\"user\"}": "0.9.1",
     "{\"source\":\"npm:@gotgenes/pi-permission-system@42.2.0\",\"scope\":\"user\"}": "42.2.0",
     "{\"source\":\"npm:@mrclrchtr/supi-insights@14.2.0\",\"scope\":\"user\"}": "14.2.0"
   },

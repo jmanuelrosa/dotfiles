@@ -1,7 +1,6 @@
 {
   "debugLog": false,
   "permissionReviewLog": true,
-  "yoloMode": false,
   "shellTools": {},
   "authorizerChain": [],
   "piInfrastructureReadPaths": [
