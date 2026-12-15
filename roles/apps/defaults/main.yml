@@ -308,6 +308,7 @@ BREW_PACKAGES:
     # System / window management
     - maccy
     - nikitabobko/tap/aerospace
+    - jmanuelrosa/tap/zzzap
     - font-fira-code-nerd-font
     - logi-options+
     # Other
