@@ -24,7 +24,7 @@ Claude's `settings.json` is merged key by key rather than written whole, because
 
 ## What it does
 
-- Installs pi-coding-agent, rtk and uv, plus casks for ChatGPT, Claude, Claude Code and Cursor, via `BREW_PACKAGES`.
+- Installs pi-coding-agent, rtk, uv and `jmanuelrosa/tap/kura`, plus casks for ChatGPT, Claude, Claude Code and Cursor, via `BREW_PACKAGES`. Homebrew verifies the Kura release checksum recorded in the formula.
 - Installs the draw.io Desktop cask so the `diagram` skill can export `.drawio` sources to SVG and PNG with the `drawio` command. It is used as a headless exporter only: its preferences under `~/Library/Application Support/draw.io/` stay at their defaults and are not tracked.
 - Links Cursor's user `settings.json`, `keybindings.json` and the `clg` snippet from `files/cursor/` into `~/Library/Application Support/Cursor/User/` through `AI_APP_LINKS`, kept apart from the harness payload. Edits made in Cursor's settings UI land in the repo. Extensions are not installed by the role.
 - Links each enabled harness's files from `HARNESS_LINKS`: `~/.claude/` for Claude Code, `~/.pi/agent/` for Pi, `~/.codex/` for Codex. Kura owns the global skill and agent links. The neutral `AGENTS.md` is Claude's `~/.claude/CLAUDE.md`, Pi's `~/.pi/agent/AGENTS.md` and Codex's `~/.codex/AGENTS.md`.
@@ -42,7 +42,6 @@ Claude's `settings.json` is merged key by key rather than written whole, because
 - Runs `herdr integration install` for each enabled harness among Claude and Pi, each only when `herdr integration status` does not report it current, so a herdr upgrade that ships a newer hook reinstalls on the next run.
 - Links each tool named in `AI_SCRIPTS` into `~/.local/bin/`, from `files/scripts/<name>/<name>`. Currently that is `skill-drift`, which lists the upstream commits since each pinned skill SHA that touch a vendored skill.
 - Installs the `dotfiles.pr-track` launch agent from `templates/pr-track.plist.j2`, which runs the pr-track script from the catalog's `deliver` skill every `PR_TRACK.interval` seconds and logs to `PR_TRACK.log`. It polls only the PRs `/deliver` or `/pr` were told to track and starts the agent that shipped a PR only for events it can act on, inside a scratch worktree. The script then commits, pushes the PR's own branch (never forced, never the base or default branch), replies to bots and drafts replies to teammates, and merges the PR once the host says it can (squash when the repo allows it, otherwise the repo's strategy). It notifies only for judgment calls, stuck runs, requested changes, failed merges, and a PR being merged or closed. That push is the one push outside `/deliver` and `/pr`: the poller runs from launchd, not as an agent tool call, so `git-skill-gate.sh` never sees it, and the agent it starts has no commit or push permission of its own. The plist carries the playbook's `PATH`, because launchd gives a job none of the shell's. The first notification may need allowing for Script Editor in System Settings, Notifications. `prt` in the shell role is the command line for it.
-- Installs `kura` from its own repository: `get_url` fetches the release pinned in `KURA` to `~/.local/bin/kura` and verifies the checksum, so an upgrade and a rollback are the same edit in opposite directions.
 - Links kura's machine config from `files/harness/kura/config.json` to `~/.config/kura/config.json` (Claude Code and Pi are the global harnesses, with Pi's installed subagent extension reading `.pi/agents` in projects), clones the catalog named in `AGENT_CATALOG` to `~/Developer/agent-catalog`, and links `~/.config/kura/catalog` to that clone. The clone is made once and never pulled or reset (`update: false`), because `kura update` edits it in place and those edits are committed from the clone. Then runs `kura sync`, which creates the native skill and agent roots and links every global artifact into them.
 
 ### Bumping the catalog pin
@@ -54,6 +53,9 @@ Provisioning still clones main for development, but installs the unsandboxed `wo
 When bumping the commit, verify the helper and refresh `WORK_WORKTREE.checksum` with the SHA-256 of `bundles/work/skills/to-build/scripts/new-worktree.sh` at that commit.
 
 ## Kura
+
+If `command -v kura` still prints `~/.local/bin/kura` after provisioning, move the old download out of `PATH` with `mv -n ~/.local/bin/kura ~/.local/bin/kura.pre-homebrew`.
+The role leaves that file alone so it doesn't overwrite a user-managed installation.
 
 Skills and standalone agents declare machine roots with `global: true`; their `groups` are descriptive only.
 Bundle registry rows carry names and descriptive `groups`, not global policy, and all shipped bundles remain project-scoped.
@@ -71,11 +73,12 @@ Claude's SessionStart hook runs `kura converge --quiet` when the cwd holds a `ku
 
 ## Vars
 
-- `BREW_PACKAGES`: formulas and casks, as above.
+- `BREW_PACKAGES`: formulas, casks, taps and trust entries, as above.
 - `HARNESS_DIR`, `HARNESS_ENABLED`, `HARNESS_LINKS`: where the payload is, which harnesses a machine gets, and what each one links.
-- `PI_EXTENSIONS`, `AI_SCRIPTS`, `KURA`: the Pi extension manifest, the linked scripts, and the pinned kura release.
+- `PI_EXTENSIONS`, `AI_SCRIPTS`: the Pi extension manifest and linked scripts.
+- `KURA_BIN`: the Homebrew executable path used by the role, even if an old download still shadows it on `PATH`.
 - `AGENT_CATALOG`: the catalog's repository URL, the path it is cloned to, and the `commit` CI tests against.
-- `AI_DIRS`: the directories the role creates outside any harness home, for kura's config, the linked scripts and kura release, the pr-track launch agent, and Cursor's snippets.
+- `AI_DIRS`: the directories the role creates outside any harness home, for kura's config, the linked scripts, the pr-track launch agent, and Cursor's snippets.
 - `AI_APP_LINKS`: app configs linked from `files/`, today Cursor's.
 - `PR_TRACK`: the poller's launchd label, script path, interval and log file.
 - **There is no var for the global artifact set.** `kura sync` derives it from `global: true` in both registries and expands declared dependencies.

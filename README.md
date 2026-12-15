@@ -165,7 +165,7 @@ Ansible + ansible-lint, Git, git-delta, git-filter-repo, diffnav, LazyGit, super
 
 ChatGPT, Claude, Claude Code, Cursor, Pi (coding agent), rtk (token-saving command proxy), uv (runs Python skill scripts), draw.io (diagram export for the `diagram` skill)
 
-Claude Code and Pi skills are managed with [`kura`](https://github.com/jmanuelrosa/kura), installed by the `ai` role as a pinned release at `~/.local/bin/kura` and pointed at the [agent-catalog](https://github.com/jmanuelrosa/agent-catalog) repository, cloned to `~/Developer/agent-catalog` and linked at `~/.config/kura/catalog`. The catalog exposes skills, standalone agents, bundles, and their registries; Kura owns the native artifact links, while existing project plugin links remain project-owned legacy state.
+Claude Code and Pi skills are managed with [`kura`](https://github.com/jmanuelrosa/kura), installed by the `ai` role through Homebrew (`jmanuelrosa/tap/kura`) and pointed at the [agent-catalog](https://github.com/jmanuelrosa/agent-catalog) repository, cloned to `~/Developer/agent-catalog` and linked at `~/.config/kura/catalog`. The catalog exposes skills, standalone agents, bundles, and their registries; Kura owns the native artifact links, while existing project plugin links remain project-owned legacy state.
 Global skill and agent roots now use `global: true`, not a group tag.
 
 ```bash
