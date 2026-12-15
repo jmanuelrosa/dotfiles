@@ -313,6 +313,12 @@ Maccy is sandboxed, so `defaults` writes into its container, which macOS creates
 On a new machine, launch Maccy once and quit it before `make run-role ROLE=apps`, then grant Accessibility access when it asks so paste works.
 After changing a setting in Maccy, read it with `defaults read org.p0deje.Maccy` and update `APPS_OSX_DEFAULTS`.
 
+## Zzzap
+
+If Zzzap was installed outside Homebrew, quit it and move the existing `Zzzap.app` out of `/Applications` before provisioning.
+The current cask is not notarized, so macOS may block the first launch.
+Zzzap has no settings file; macOS stores **Open at Login**, which you can enable by right-clicking the menu bar icon.
+
 ## Unmanaged settings
 
 These apps are installed but their settings are not restored, for the reason given.
