@@ -71,7 +71,7 @@
     {
       "id": "kura-converge",
       "kind": "gate",
-      "command": "if [ -f ./kura.json ]; then ~/.local/bin/kura converge --quiet; fi",
+      "command": "if [ -f ./kura.json ]; then kura converge --quiet; fi",
       "timeout": 10
     },
     {

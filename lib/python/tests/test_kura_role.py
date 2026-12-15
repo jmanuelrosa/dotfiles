@@ -3,9 +3,8 @@
 kura used to live in `roles/ai/files/scripts/claude-kit/` and its suite ran here. It is
 released separately now, so what remains is the half this repository can break:
 
-  the installer   a pinned release and checksum, machine config and catalog links, the
-                  catalog commit CI tests against, and the `kura sync` the role runs on
-                  every play
+  the installer   the Homebrew formula, machine config and catalog links, the catalog
+                  commit CI tests against, and the `kura sync` the role runs on every play
   the harness     that every artifact this repository ships is loadable
 
 Kura manages skills, standalone agents and bundles, and owns the native roots they are
@@ -36,7 +35,7 @@ CI_WORKFLOW = REPO / ".github/workflows/pull_request.yml"
 SETTINGS = CLAUDE_SETTINGS
 
 SYNC_TASK = "Sync global skills and agents with kura"
-INSTALL_TASK = "Install the pinned kura release"
+INSTALL_TASK = "Install AI Homebrew packages"
 CONFIG_TASK = "Link kura's catalog and machine config"
 CLONE_TASK = "Clone the agent catalog"
 LINK_TASK = "Link AI scripts into the user bin directory"
@@ -64,29 +63,12 @@ def role_manifest(role, var):
 # --- the installer ------------------------------------------------------------
 
 
-def test_the_kura_release_is_pinned_to_a_checksum():
-    kura = yaml.safe_load(AI_DEFAULTS.read_text())["KURA"]
-    assert kura["repository"] == "https://github.com/jmanuelrosa/kura"
-    assert re.fullmatch(r"v\d+\.\d+\.\d+", kura["release"])
-    assert re.fullmatch(r"sha256:[0-9a-f]{64}", kura["checksum"])
-
-
-def test_the_role_downloads_kura_as_the_command_file():
-    task = role_task("ai", INSTALL_TASK)["ansible.builtin.get_url"]
-    assert task == {
-        "url": "{{ KURA.repository }}/releases/download/{{ KURA.release }}/kura",
-        "dest": "{{ HOME }}/.local/bin/kura",
-        "checksum": "{{ KURA.checksum }}",
-        "mode": "0755",
-    }
-
-
-def test_kura_is_not_in_the_script_link_manifest():
-    """It is downloaded, not linked. An entry here would make the link loop replace the
-    released asset with a symlink into a directory this repository no longer holds, and
-    the play would report changed while doing it."""
+def test_the_role_installs_kura_from_the_homebrew_tap():
+    packages = ai_defaults()["BREW_PACKAGES"]
+    assert "jmanuelrosa/tap" in packages["taps"]
+    assert "jmanuelrosa/tap/kura" in packages["trusted"]
+    assert "jmanuelrosa/tap/kura" in packages["formulas"]
     assert "kura" not in role_manifest("ai", "AI_SCRIPTS")
-    assert "claude-kit" not in role_manifest("ai", "AI_SCRIPTS")
 
 
 def test_the_role_links_kuras_catalog_and_machine_configuration():
@@ -168,10 +150,11 @@ def test_the_role_syncs_global_artifacts_after_kura_can_read_the_catalog():
     Project convergence stays with the SessionStart hook below, never the play."""
     task = role_task("ai", SYNC_TASK)
     argv = task["ansible.builtin.command"]["argv"]
-    assert "[HOME ~ '/.local/bin/kura', 'sync']" in argv
+    assert "[KURA_BIN, 'sync']" in argv
     assert "['--dry-run'] if ansible_check_mode" in argv
     assert "--type" not in argv
-    assert task["ansible.builtin.command"]["removes"] == "{{ HOME }}/.local/bin/kura"
+    assert task["ansible.builtin.command"]["removes"] == "{{ KURA_BIN }}"
+    assert ai_defaults()["KURA_BIN"] == "{{ lookup('ansible.builtin.pipe', 'brew --prefix') }}/bin/kura"
     assert task["check_mode"] is False
     assert task["changed_when"] == "', 0 changes' not in kura_sync.stdout"
     assert task["when"] == "not (ansible_check_mode and agent_catalog is changed)", (
@@ -192,7 +175,7 @@ def test_a_session_start_hook_converges_only_an_initialized_exact_cwd():
     commands = [hook["command"] for entry in hooks for hook in entry["hooks"]]
     converging = [c for c in commands if "kura converge" in c]
     assert converging == [
-        "if [ -f ./kura.json ]; then ~/.local/bin/kura converge --quiet; fi"
+        "if [ -f ./kura.json ]; then kura converge --quiet; fi"
     ]
 
 

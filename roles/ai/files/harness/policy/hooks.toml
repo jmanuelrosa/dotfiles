@@ -110,7 +110,7 @@ harnesses = ["claude"]
 [[hook]]
 id = "kura-converge"
 event = "session_start"
-command = "if [ -f ./kura.json ]; then ~/.local/bin/kura converge --quiet; fi"
+command = "if [ -f ./kura.json ]; then kura converge --quiet; fi"
 timeout = 10
 harnesses = ["claude", "pi"]
 

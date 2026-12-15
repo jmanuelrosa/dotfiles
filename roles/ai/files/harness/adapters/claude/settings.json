@@ -526,7 +526,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ -f ./kura.json ]; then ~/.local/bin/kura converge --quiet; fi",
+            "command": "if [ -f ./kura.json ]; then kura converge --quiet; fi",
             "timeout": 10
           },
           {

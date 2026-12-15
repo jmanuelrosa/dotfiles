@@ -7,7 +7,12 @@
 # into Claude Code and Pi's native global roots, which it also creates.
 
 BREW_PACKAGES:
+  taps:
+    - jmanuelrosa/tap
+  trusted:
+    - jmanuelrosa/tap/kura
   formulas:
+    - jmanuelrosa/tap/kura
     - pi-coding-agent
     - rtk
     # Runs the bundled Claude skill validators (e.g. skill-writer's
@@ -51,15 +56,7 @@ PI_EXTENSIONS:
 AI_SCRIPTS:
   - skill-drift
 
-# kura manages skills through the agent catalog and is no longer developed here, so it
-# arrives as a released asset rather than as a link into this checkout. The release label
-# is for reading and the checksum is the identity: get_url verifies it, skips the download
-# when the file already matches, and replaces it when it does not, so an upgrade and a
-# rollback are the same two-line edit in opposite directions.
-KURA:
-  repository: https://github.com/jmanuelrosa/kura
-  release: v0.12.0
-  checksum: sha256:fccc641ae85e2919bb3fc267fd57612560397fca6fd750b585b4fa26c9d24a4c
+KURA_BIN: "{{ lookup('ansible.builtin.pipe', 'brew --prefix') }}/bin/kura"
 
 # The skills, agents and bundles kura installs. A working copy rather than a release:
 # `kura update` rewrites the registry and swaps skill directories in place, so changes
@@ -82,7 +79,7 @@ WORK_WORKTREE:
 HARNESS_DIR: "{{ role_path }}/files/harness"
 
 # Directories the role writes into that belong to no harness: kura's config, the bin
-# directory the scripts and the kura release land in, and the AI apps' config dirs.
+# directory the scripts land in, and the AI apps' config dirs.
 AI_DIRS:
   - "{{ HOME }}/.config/kura"
   - "{{ HOME }}/.local/bin"
