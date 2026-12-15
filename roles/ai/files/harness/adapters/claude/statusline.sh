@@ -262,8 +262,9 @@ def publish_herdr(workspace, data):
     try:
         sidebar.report_agent(workspace_dir(workspace), clamp_pct(ctx.get("used_percentage")) if isinstance(ctx, dict) else None)
         sidebar.record_usage(data.get("rate_limits"))
+        return sidebar.claude_last_prompt(data.get("session_id"))
     except Exception:  # see herdr_sidebar
-        pass
+        return None
 
 
 def tool_version(tool):
@@ -401,7 +402,7 @@ def main():
     workspace = data.get("workspace")
     publish_context_pct(data.get("session_id"), data.get("context_window"))
     branch = git_branch(workspace_dir(workspace))
-    publish_herdr(workspace, data)
+    last_prompt = publish_herdr(workspace, data)
 
     rows = (
         (  # live picture: identity, context, usage windows, model
@@ -416,6 +417,7 @@ def main():
             pm_segment(workspace),
             velocity_segment(data.get("cost")),
             cc_version_segment(data.get("version")),
+            f"{DIM}{last_prompt}{RESET}" if last_prompt else None,
         ),
     )
     lines = [SEP.join(s for s in row if s) for row in rows]

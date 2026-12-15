@@ -86,11 +86,11 @@ def calls(env, program="herdr"):
     return [call[1:] for call in map(json.loads, lines) if call[0] == program]
 
 
-def statusline(env, cwd=None, pct=None, inside=True, rate_limits=None):
+def statusline(env, cwd=None, pct=None, inside=True, rate_limits=None, session_id=None):
     environ = dict(env["env"])
     if not inside:
         environ = {k: v for k, v in environ.items() if not k.startswith("HERDR_")}
-    payload = {"workspace": {"current_dir": str(cwd or env["repo"])}}
+    payload = {"workspace": {"current_dir": str(cwd or env["repo"])}, "session_id": session_id}
     if pct is not None:
         payload["context_window"] = {"used_percentage": pct, "context_window_size": 200_000}
     if rate_limits is not None:
@@ -100,6 +100,7 @@ def statusline(env, cwd=None, pct=None, inside=True, rate_limits=None):
         capture_output=True, text=True, env=environ, check=False,
     )
     assert done.returncode == 0, done.stderr
+    return done.stdout
 
 
 def hook(env, payload):
@@ -193,6 +194,42 @@ def test_the_pr_poll_reports_a_summary_with_a_ttl(env):
     statusline(env)
     time.sleep(0.5)
     assert len(calls(env, "gh")) == 1, "a second turn inside the refresh window must not poll again"
+
+
+def test_claude_last_prompt_follows_the_session_and_not_the_turn_end(env):
+    env["env"]["TZ"] = "UTC"
+    label = VOCAB["labels"]["lastPrompt"]
+    session_id = "session-with-prompt"
+    token = TOKENS["lastPrompt"]
+
+    hook(env, {"hook_event_name": "UserPromptSubmit", "session_id": session_id, "prompt": "not stored"})
+    stamp = pane_tokens(env)[-1][-1].removeprefix(f"{token}=")
+    assert stamp.startswith(f"{label} ")
+    assert stamp in statusline(env, session_id=session_id)
+    hook(env, {"hook_event_name": "Stop", "session_id": session_id})
+    assert stamp in statusline(env, session_id=session_id)
+
+    hook(env, {"hook_event_name": "SessionStart", "session_id": "new-session", "source": "clear"})
+    assert calls(env)[-1][-2:] == ["--clear-token", token]
+    assert label not in statusline(env, session_id="new-session")
+
+    hook(env, {"hook_event_name": "SessionStart", "session_id": session_id, "source": "resume"})
+    assert pane_tokens(env)[-1][-1] == f"{token}={stamp}"
+    hook(env, {"hook_event_name": "SessionEnd", "session_id": session_id, "reason": "exit"})
+    assert calls(env)[-1][-2:] == ["--clear-token", token]
+    assert all("not stored" not in file.read_text() for file in (env["tmp"] / "cache").rglob("*.json"))
+
+
+def test_pi_report_sets_and_clears_the_last_prompt(env):
+    token = TOKENS["lastPrompt"]
+    stamp = f"{VOCAB['labels']['lastPrompt']} 2026-04-15 17:20"
+    for args in (["--last-prompt", stamp], ["--last-prompt", ""]):
+        subprocess.run(
+            [sys.executable, str(HOOK), "report", "--cwd", str(env["repo"]), *args],
+            env=env["env"], check=True, capture_output=True,
+        )
+    assert f"{token}={stamp}" in pane_tokens(env)[0]
+    assert calls(env)[-1][-2:] == ["--clear-token", token]
 
 
 def test_a_permission_prompt_names_the_tool_and_stop_clears_it_once(env):

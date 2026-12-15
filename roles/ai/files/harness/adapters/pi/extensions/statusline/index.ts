@@ -135,6 +135,7 @@ const BAR_MIN_WIDTH = 80;
 const KEEP = {
   toolchain: 10,
   spend: 30,
+  lastPrompt: 40,
   statuses: 50,
   repo: 70,
   model: 90,
@@ -577,6 +578,15 @@ function fit(segments: Segment[], width: number, theme: Theme): string {
   return truncateToWidth(row, width, theme.fg("dim", "…"));
 }
 
+const LAST_PROMPT_FORMAT = new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeStyle: "short" });
+
+function lastPrompt(entries: readonly SessionEntry[]): string {
+  const entry = entries.findLast((entry) => entry.type === "message" && entry.message.role === "user");
+  const label = word("lastPrompt");
+  if (entry?.type !== "message" || !label) return "";
+  return `${label} ${LAST_PROMPT_FORMAT.format(entry.message.timestamp)}`;
+}
+
 class DotfilesFooter implements Component {
   // Assigned in the constructor body rather than declared as parameter properties, which pi
   // rejects at load: extensions are type-stripped rather than compiled, and a parameter property
@@ -590,7 +600,8 @@ class DotfilesFooter implements Component {
   private toolchain: Toolchain | undefined;
   private resolving = false;
   private reported: string | undefined;
-  private publishing = false;
+  private publishing: Promise<unknown> | undefined;
+  private closing = false;
 
   constructor(
     pi: ExtensionAPI,
@@ -627,7 +638,8 @@ class DotfilesFooter implements Component {
   private rows(width: number): string[] {
     this.refreshToolchain();
     const { ctx, theme, data } = this;
-    this.publishSidebar();
+    const prompt = lastPrompt(ctx.sessionManager.getBranch());
+    this.publishSidebar(prompt);
     const identity: Segment[] = [
       { text: repoSegment(ctx, data, theme), keep: KEEP.repo },
       { text: contextSegment(ctx, theme, width), keep: KEEP.context },
@@ -636,6 +648,7 @@ class DotfilesFooter implements Component {
     const machine: Segment[] = [
       { text: toolchainSegment(this.toolchain, theme), keep: KEEP.toolchain },
       { text: spendSegment(ctx, theme), keep: KEEP.spend },
+      { text: prompt && theme.fg("dim", prompt), keep: KEEP.lastPrompt },
       { text: statusSegment(data), keep: KEEP.statuses },
     ];
     return [fit(identity, width, theme), fit(machine, width, theme)].filter((row) => row !== "");
@@ -646,27 +659,35 @@ class DotfilesFooter implements Component {
    *
    * The reporter owns the tokens, their caching and the PR poll, so Claude's status line and
    * this footer cannot drift apart on what the sidebar shows. Render runs per frame, so the
-   * script is spawned only when the directory, the branch or the context reading moves, and a
-   * failed run is not retried until one of them does.
+   * script is spawned only when one of the inputs moves.
    */
-  private publishSidebar(): void {
-    if (process.env.HERDR_ENV !== "1" || this.publishing) return;
+  private publishSidebar(prompt: string): void {
+    if (process.env.HERDR_ENV !== "1" || this.publishing || this.closing) return;
     const cwd = this.ctx.sessionManager.getCwd();
     const usage = this.ctx.getContextUsage();
     const fresh = usage && typeof usage.percent === "number" && usageFreshness(this.ctx).quality !== "unknown";
     const percent = fresh ? Math.round(usage.percent as number) : undefined;
-    const key = [cwd, this.data.getGitBranch() ?? "", percent ?? ""].join("\n");
+    const key = [cwd, this.data.getGitBranch() ?? "", percent ?? "", prompt].join("\n");
     if (this.reported === key) return;
-    this.publishing = true;
     this.reported = key;
-    const args = ["report", "--cwd", cwd];
+    const args = ["report", "--cwd", cwd, "--last-prompt", prompt];
     if (percent !== undefined) args.push("--context-pct", String(percent));
-    this.pi
+    this.publishing = this.pi
       .exec(SIDEBAR_SCRIPT, args, { timeout: 5000 })
       .catch(() => {})
       .finally(() => {
-        this.publishing = false;
+        this.publishing = undefined;
+        if (!this.closing) this.tui.requestRender();
       });
+  }
+
+  async clearSidebar(): Promise<void> {
+    if (process.env.HERDR_ENV !== "1") return;
+    this.closing = true;
+    await this.publishing;
+    await this.pi
+      .exec(SIDEBAR_SCRIPT, ["clear-last-prompt"], { timeout: 2000 })
+      .catch(() => {});
   }
 
   /**
@@ -694,6 +715,10 @@ class DotfilesFooter implements Component {
 }
 
 export default function (pi: ExtensionAPI) {
+  let footer: DotfilesFooter | undefined;
+  pi.on("session_shutdown", async () => {
+    await footer?.clearSidebar();
+  });
   pi.on("session_start", async (_event, ctx) => {
     try {
       // setFooter is documented as a no-op outside the TUI, and `mode` is the guard pi's own
@@ -702,7 +727,7 @@ export default function (pi: ExtensionAPI) {
       // Re-registered on every session start rather than once per process, so the footer closes
       // over the context of the session it is describing after a switch, a resume or a fork.
       ctx.ui.setFooter(
-        (tui, theme, data) => new DotfilesFooter(pi, ctx, tui, theme, data),
+        (tui, theme, data) => (footer = new DotfilesFooter(pi, ctx, tui, theme, data)),
       );
     } catch {
       // As in the render guard: the footer is the least important thing in the session.

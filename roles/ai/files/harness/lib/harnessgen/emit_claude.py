@@ -12,6 +12,7 @@ EVENTS = {
     "pre_tool": "PreToolUse",
     "post_tool": "PostToolUse",
     "session_start": "SessionStart",
+    "session_end": "SessionEnd",
     "stop": "Stop",
     "prompt_submit": "UserPromptSubmit",
     "permission_request": "PermissionRequest",

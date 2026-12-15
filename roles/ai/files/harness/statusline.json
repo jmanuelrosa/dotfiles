@@ -21,7 +21,8 @@
     "rtkOn": "rtk",
     "rtkOff": "rtk off",
     "gatesOff": "gates off",
-    "cursor": "cursor"
+    "cursor": "cursor",
+    "lastPrompt": "last prompt"
   },
   "herdr": {
     "source": "dotfiles:sidebar",
@@ -29,6 +30,7 @@
       "branch": "branch",
       "context": "ctx",
       "handoff": "handoff",
+      "lastPrompt": "last_prompt",
       "ticket": "ticket",
       "pr": "pr"
     },

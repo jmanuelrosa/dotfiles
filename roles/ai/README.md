@@ -38,6 +38,8 @@ Claude's `settings.json` is merged key by key rather than written whole, because
 - Links the extension directories named by `PI_EXTENSIONS` into `~/.pi/agent/extensions/`, where Pi discovers each `index.ts`. Every directory carries a README explaining why it exists, what it owns and how it is verified.
 - Gives Pi the same two permission layers Claude has: `adapters/pi/sandbox.json` for `pi-sandbox`, the layer that *contains*, and `adapters/pi/permission-system/config.json` for `@gotgenes/pi-permission-system`, the layer that *decides*. Both are rendered from `policy/`. The permission package is the one `packages` entry pinned to a version, because its breaking releases are fail-closed corrections that `pi update` must not move.
 - `statusline.json` holds the values Claude's status line and Pi's footer both render, so a threshold or glyph is written once.
+  Both show the last prompt time in local time and publish it to the Herdr agent sidebar.
+  Pi reads its active conversation history; Claude records only the submission time per session, so older Claude sessions show nothing until their first prompt after installation.
 - `trusted-remotes.json` lists the `host/namespace` remotes whose own lint and typecheck `pre-commit-verify.sh` will run; anywhere else it skips them.
 - Runs `herdr integration install` for each enabled harness among Claude and Pi, each only when `herdr integration status` does not report it current, so a herdr upgrade that ships a newer hook reinstalls on the next run.
 - Links each tool named in `AI_SCRIPTS` into `~/.local/bin/`, from `files/scripts/<name>/<name>`. Currently that is `skill-drift`, which lists the upstream commits since each pinned skill SHA that touch a vendored skill.

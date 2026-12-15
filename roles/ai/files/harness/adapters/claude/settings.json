@@ -533,6 +533,11 @@
             "type": "command",
             "command": "~/.claude/hooks/worktree-cleanup.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/herdr-sidebar.sh",
+            "timeout": 5
           }
         ]
       },
@@ -573,6 +578,11 @@
             "type": "command",
             "command": "~/.claude/hooks/context-nudge.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/herdr-sidebar.sh",
+            "timeout": 5
           }
         ]
       }
@@ -600,6 +610,17 @@
       }
     ],
     "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/herdr-sidebar.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
       {
         "hooks": [
           {

@@ -151,6 +151,29 @@ script = "context-nudge.sh"
 timeout = 10
 harnesses = ["claude", "pi"]
 
+# Claude provides the submission event but no timestamp in its status line payload.
+# Save only the time by session ID, restore it on resume and clear the pane token on exit.
+[[hook]]
+id = "claude-last-prompt"
+event = "prompt_submit"
+script = "herdr-sidebar.sh"
+timeout = 5
+harnesses = ["claude"]
+
+[[hook]]
+id = "claude-last-prompt-restore"
+event = "session_start"
+script = "herdr-sidebar.sh"
+timeout = 5
+harnesses = ["claude"]
+
+[[hook]]
+id = "claude-last-prompt-clear"
+event = "session_end"
+script = "herdr-sidebar.sh"
+timeout = 5
+harnesses = ["claude"]
+
 # herdr's sidebar names what a blocked Claude waits on: the tool behind a permission prompt,
 # or `input` for a question. Stop clears it once per turn, and Interrupt when the turn is cut short. Claude only: pi reports its sidebar
 # tokens from its footer, and herdr's own pi extension sees pi's confirm dialogs.
