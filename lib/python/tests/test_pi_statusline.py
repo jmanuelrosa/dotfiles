@@ -51,6 +51,7 @@ DRIVEN = (
     "contextSegment",
     "repoSegment",
     "modelSegment",
+    "lastPrompt",
     "spendSegment",
     "spend",
     "toolchainSegment",
@@ -313,6 +314,20 @@ def context_for(runner, usage, width=120, theme=PLAIN_THEME):
     process.stdout.write(JSON.stringify(contextSegment(ctx, theme, {width})));
     """
     return run_in_node(runner, body)
+
+
+def test_last_prompt_uses_the_latest_user_message_on_the_active_branch(runner, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    body = """
+    const history = [
+      { type: "message", message: { role: "user", timestamp: Date.parse("2026-04-16T00:19:00Z") } },
+      { type: "message", message: { role: "user", timestamp: Date.parse("2026-04-16T00:20:00Z") } },
+      { type: "message", message: { role: "assistant", timestamp: Date.parse("2026-04-16T00:30:00Z") } },
+      { type: "message", message: { role: "toolResult", timestamp: Date.parse("2026-04-16T00:40:00Z") } },
+    ];
+    process.stdout.write(JSON.stringify([lastPrompt(history), lastPrompt(history.slice(2)), lastPrompt([])]));
+    """
+    assert run_in_node(runner, body) == [f"{VOCAB['labels']['lastPrompt']} 2026-04-15 17:20", "", ""]
 
 
 def test_the_gauge_marks_the_handoff_threshold(runner):

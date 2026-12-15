@@ -8,8 +8,8 @@ the agent knows its context fill, its ticket or why it is waiting. This is the o
 behind those tokens, reached four ways:
 
     statusline.sh imports it      each Claude turn: branch, context, ticket, PR poll, usage
-    herdr-sidebar.sh report       pi's footer, whenever its branch or context reading moves
-    herdr-sidebar.sh [hook]       Claude's PermissionRequest, Notification, Stop and Interrupt hooks
+    herdr-sidebar.sh report       pi's footer, whenever its context, branch or last prompt changes
+    herdr-sidebar.sh [hook]       Claude's prompt, session lifecycle and blocked-state hooks
     herdr-sidebar.sh pr / usage   the detached PR poll, and herdr's tab bar command
 
 Every path is best effort and silent. A status line and a hook both run on the agent's hot
@@ -150,11 +150,11 @@ def _metadata_args(ctx, scope, target):
     return [scope, "report-metadata", target, "--source", ctx["source"]]
 
 
-def patch_tokens(ctx, scope, target, wanted):
+def patch_tokens(ctx, scope, target, wanted, *, cache_kind=None):
     """Send only the tokens whose value moved since this server last accepted them."""
     if not target or not wanted:
         return
-    path = _state_path(scope, target)
+    path = _state_path(cache_kind or scope, target)
     state = _load(path)
     known = state.get("tokens") if state.get("server") == ctx["server"] else None
     known = known if isinstance(known, dict) else {}
@@ -221,11 +221,13 @@ def branch_text(branch):
     return f"{mark} {branch}" if mark else branch
 
 
-def report_agent(cwd, context_pct=None):
+def report_agent(cwd, context_pct=None, last_prompt=None):
     """Everything an agent turn knows: pane tokens, workspace tokens, and a due PR poll."""
     ctx = _inside()
     if not ctx:
         return
+    if last_prompt is not None:
+        report_last_prompt(last_prompt, ctx)
     facts = repo_facts(cwd)
     branch = facts[0] if facts else ""
 
@@ -398,6 +400,33 @@ def usage_text(now=None):
     return "usage " + " ".join(parts) if parts else ""
 
 
+def claude_last_prompt(session_id):
+    label = _text(LABELS, "lastPrompt")
+    if not label or not isinstance(session_id, str) or not session_id:
+        return ""
+    at = _load(_state_path("claude-prompt", session_id)).get("at")
+    return f"{label} {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))}" if isinstance(at, (int, float)) else ""
+
+
+def report_last_prompt(text, ctx=None):
+    ctx = ctx or _inside()
+    name = token("lastPrompt")
+    if ctx and name:
+        # Claude's lifecycle hooks can run while its status line writes the other pane tokens.
+        patch_tokens(ctx, "pane", ctx["pane"], {name: text}, cache_kind="last-prompt")
+
+
+def claude_prompt_hook(event, session_id):
+    if event == "SessionEnd":
+        report_last_prompt("")
+        return
+    if not isinstance(session_id, str) or not session_id:
+        return
+    if event == "UserPromptSubmit":
+        _save(_state_path("claude-prompt", session_id), {"at": time.time()})
+    report_last_prompt(claude_last_prompt(session_id))
+
+
 def hook(payload):
     """Name what a blocked agent waits on, as the label herdr shows for the blocked state.
 
@@ -405,10 +434,15 @@ def hook(payload):
     when the agent resumes. Stop clears it anyway, once per turn and only when one is set, so
     a later block with no hook behind it never shows a stale reason.
     """
-    ctx = _inside()
-    if not ctx or not ctx["pane"] or not isinstance(payload, dict):
+    if not isinstance(payload, dict):
         return
     event = payload.get("hook_event_name")
+    if event in ("UserPromptSubmit", "SessionStart", "SessionEnd"):
+        claude_prompt_hook(event, payload.get("session_id"))
+        return
+    ctx = _inside()
+    if not ctx or not ctx["pane"]:
+        return
     if event == "PermissionRequest":
         reason = payload.get("tool_name")
     elif event == "Notification" and payload.get("notification_type") in INPUT_NOTIFICATIONS:
@@ -438,6 +472,8 @@ def main(argv):
     report = sub.add_parser("report")
     report.add_argument("--cwd", required=True)
     report.add_argument("--context-pct", type=float)
+    report.add_argument("--last-prompt")
+    sub.add_parser("clear-last-prompt")
     pr = sub.add_parser("pr")
     pr.add_argument("--cwd", required=True)
     pr.add_argument("--branch", required=True)
@@ -448,7 +484,9 @@ def main(argv):
     args = parser.parse_args(argv or ["hook"])
 
     if args.command == "report":
-        report_agent(args.cwd, args.context_pct)
+        report_agent(args.cwd, args.context_pct, args.last_prompt)
+    elif args.command == "clear-last-prompt":
+        report_last_prompt("")
     elif args.command == "pr":
         poll_pr(args.cwd, args.branch, args.workspace)
     elif args.command == "usage":

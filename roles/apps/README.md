@@ -103,7 +103,7 @@ Glow is installed by the `coreutils` role.
 The popup passes the managed Glow config and style paths explicitly, so it does not depend on the server's shell environment.
 After editing Herdr's config, run `herdr server reload-config` or use `Ctrl+Space`, then `Shift+r`.
 
-The sidebar's `$branch`, `$ctx`, `$handoff`, `$ticket` and `$pr` tokens and the tab bar's usage entry come from the ai role's `hooks/herdr-sidebar.sh`, which Claude's status line and hooks and pi's footer drive.
+The sidebar's `$branch`, `$ctx`, `$handoff`, `$last_prompt`, `$ticket` and `$pr` tokens and the tab bar's usage entry come from the ai role's `hooks/herdr-sidebar.sh`, which Claude's status line and hooks and Pi's footer drive.
 Its token names, refresh intervals and PR glyphs live in the harness `statusline.json`; the colours stay here, so a renamed token or glyph has to change in both.
 s-task records each issue title as the branch description, which is where `$ticket` reads it from.
 
