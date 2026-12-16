@@ -3,6 +3,7 @@
   "excludedCommands": [
     "cf *",
     "wrangler *",
+    "acli *",
     "work-worktree *"
   ],
   "permissionPromptTimeoutSeconds": 120,
