@@ -151,6 +151,15 @@ script = "context-nudge.sh"
 timeout = 10
 harnesses = ["claude", "pi"]
 
+# Names the session after the title Claude generates from its first prompt. Claude only: pi
+# generates no title, so its cc-session-title extension writes and sets one.
+[[hook]]
+id = "session-name"
+event = "prompt_submit"
+script = "session-name.sh"
+timeout = 5
+harnesses = ["claude"]
+
 # Claude provides the submission event but no timestamp in its status line payload.
 # Save only the time by session ID, restore it on resume and clear the pane token on exit.
 [[hook]]

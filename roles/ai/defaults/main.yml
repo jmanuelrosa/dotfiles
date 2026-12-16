@@ -32,6 +32,7 @@ BREW_PACKAGES:
 PI_EXTENSIONS:
   - cc-batch
   - cc-loop
+  - cc-session-title
   - cc-skill-overrides
   - context-continuity
   - cursor-model-policy
