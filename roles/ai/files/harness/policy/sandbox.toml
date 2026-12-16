@@ -5,6 +5,9 @@
 # ~/Library/Preferences/.wrangler, which deny_read fences off, so sandboxed they cannot
 # authenticate at all. cloud-readonly-gate still stands in front of every mutating verb, and Pi
 # exempts only a direct call with no chaining, pipes or substitution.
+# acli refreshes its OAuth token into the login keychain and ~/.config/acli, which no sandbox
+# writes, so sandboxed it fails while the user's own terminal is signed in. cli-egress-gate asks
+# before every acli write.
 # An entry is Claude's `Bash(...)` form: a bare name matches only a call with no arguments, so a
 # tool exempt whatever its arguments needs `<name> *`. Pi and Codex match the words before the `*`.
 # Docker stays sandboxed because Compose can give the daemon access beyond the agent's sandbox.
@@ -12,7 +15,7 @@
 # which no sandbox writes: creating a ticket's worktree fetches over SSH, whose keys deny_read
 # hides, and checks out lockfiles, which deny_edit refuses. Under that name the script runs
 # plain git with hooks off, installs nothing and refuses a checkout whose config runs a program.
-excluded_commands = ["cf *", "wrangler *", "work-worktree *"]
+excluded_commands = ["cf *", "wrangler *", "acli *", "work-worktree *"]
 
 # Codex leaves its sandbox only through an execpolicy allow rule, which also skips the prompt
 # that is all Codex keeps of cloud-readonly-gate's ask, so the cloud CLIs stay sandboxed there.
