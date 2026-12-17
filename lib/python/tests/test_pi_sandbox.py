@@ -70,6 +70,21 @@ def covers(pattern, path):
     return path == pattern or path.startswith(pattern.rstrip("/") + "/")
 
 
+def runtime_covers(pattern, path):
+    """Whether the Seatbelt rule @carderne/sandbox-runtime writes for `pattern` covers `path`.
+
+    Unlike pi-sandbox's matcher, the runtime first drops a trailing `/**`, then writes a
+    pattern that still holds a glob as an anchored regex (`*` stays within a segment,
+    `**/` spans zero or more) and any other as a subpath. Mirrored for the same reason.
+    """
+    stripped = pattern.removesuffix("/**") or "/"
+    if not re.search(r"[*?[]", stripped):
+        return covers(stripped, path)
+    tokens = {r"\*\*/": "(.*/)?", r"\*\*": ".*", r"\*": "[^/]*", r"\?": "[^/]"}
+    regex = re.sub(r"\\\*\\\*/|\\\*\\\*|\\\*|\\\?", lambda m: tokens[m.group(0)], re.escape(stripped))
+    return re.fullmatch(regex, path) is not None
+
+
 def claude_settings():
     return json.loads(CLAUDE_SETTINGS.read_text())
 
@@ -143,8 +158,9 @@ def test_a_linked_worktree_can_commit_but_not_plant_code_git_runs_later():
     """
     fs = pi_sandbox()["filesystem"]
     repo = "~/Developer/team/app/.git"
-    for path in (f"{repo}/worktrees/fix/index.lock", f"{repo}/worktrees/fix/FETCH_HEAD", f"{repo}/objects/ab/cd"):
-        assert any(covers(pattern, path) for pattern in fs["allowWrite"]), f"{path} is not writable"
+    for check in (covers, runtime_covers):
+        for path in (f"{repo}/worktrees/fix/index.lock", f"{repo}/worktrees/fix/FETCH_HEAD", f"{repo}/objects/ab/cd"):
+            assert any(check(pattern, path) for pattern in fs["allowWrite"]), f"{path} is not writable ({check.__name__})"
     for path in (
         f"{repo}/config",
         f"{repo}/hooks/pre-commit",
@@ -153,7 +169,22 @@ def test_a_linked_worktree_can_commit_but_not_plant_code_git_runs_later():
         f"{repo}/modules/lib/hooks/post-checkout",
         f"{repo}/modules/lib/config",
     ):
-        assert any(covers(pattern, path) for pattern in fs["denyWrite"]), f"{path} is writable"
+        for check in (covers, runtime_covers):
+            assert any(check(pattern, path) for pattern in fs["denyWrite"]), f"{path} is writable ({check.__name__})"
+
+
+def test_the_os_sandbox_reads_every_recursive_pattern_as_recursive():
+    """A `/**` rule has to reach what is below it in the Seatbelt profile, not only in pi's matcher.
+
+    The runtime strips the trailing `/**`, so `**/secrets/**` once denied the `secrets`
+    directory and left every file in it readable and writable by bash.
+    """
+    fs = pi_sandbox()["filesystem"]
+    for key in ("allowWrite", "allowRead", "denyRead", "denyWrite"):
+        for pattern in fs[key]:
+            if pattern.endswith("/**"):
+                inside = pattern.removesuffix("/**").replace("**/", "").replace("*", "x") + "/nested/file"
+                assert any(runtime_covers(p, inside) for p in fs[key]), f"{key} {pattern} misses {inside}"
 
 
 def test_the_darwin_temp_root_stands_in_for_tmpdir():
