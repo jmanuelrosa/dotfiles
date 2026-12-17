@@ -47,6 +47,7 @@
       "~/.cache/uv",
       "~/Developer/brain",
       "~/Developer/**/.git/**",
+      "~/Developer/**/.git/**/*",
       "/var/folders"
     ],
     "allowRead": [
@@ -93,10 +94,12 @@
       "**/*.key",
       "**/*-key.json",
       "**/secrets/**",
+      "**/secrets/**/*",
       "**/*.p12",
       "**/*.pfx",
       "**/*.jks",
       "**/credentials/**",
+      "**/credentials/**/*",
       "**/credentials.json",
       "~/.git-credentials",
       "~/.aws/**",
@@ -138,11 +141,13 @@
       "**/*.key",
       "**/*-key.json",
       "**/secrets/**",
+      "**/secrets/**/*",
       "**/*.p12",
       "**/*.pfx",
       "**/*.jks",
       "~/.netrc",
       "**/credentials/**",
+      "**/credentials/**/*",
       "**/credentials.json",
       "~/.git-credentials",
       "~/.gitconfig",
@@ -165,11 +170,13 @@
       "~/Developer/**/.git/config.worktree",
       "~/Developer/**/.git/hooks",
       "~/Developer/**/.git/hooks/**",
+      "~/Developer/**/.git/hooks/**/*",
       "~/Developer/**/.git/worktrees/*/config.worktree",
       "~/Developer/**/.git/worktrees/*/commondir",
       "~/Developer/**/.git/modules/**/config",
       "~/Developer/**/.git/modules/**/hooks",
-      "~/Developer/**/.git/modules/**/hooks/**"
+      "~/Developer/**/.git/modules/**/hooks/**",
+      "~/Developer/**/.git/modules/**/hooks/**/*"
     ]
   }
 }

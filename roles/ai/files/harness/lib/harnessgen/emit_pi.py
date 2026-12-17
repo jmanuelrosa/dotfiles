@@ -155,6 +155,23 @@ def policy_deny_read(manifest):
     return unique(list(filesystem["deny_read"]) + list(paths["deny_read"]))
 
 
+def for_runtime(patterns):
+    """Each pattern, plus the spelling the OS sandbox still reads as recursive.
+
+    @carderne/sandbox-runtime drops a trailing `/**` before it writes the Seatbelt profile,
+    and a pattern that still holds a glob after that becomes an anchored regex, so
+    `~/Developer/**/.git/**` reaches the `.git` directory itself and nothing inside it.
+    `/**/*` survives the strip and matches every depth below. The original stays beside it,
+    so the directory itself keeps its rule and pi-sandbox's own matcher sees what it did.
+    """
+    out = []
+    for pattern in patterns:
+        out.append(pattern)
+        if pattern.endswith("/**") and re.search(r"[*?[]", pattern.removesuffix("/**")):
+            out.append(pattern + "/*")
+    return unique(out)
+
+
 def without_carve_outs(denies, allows):
     """The deny list minus any path the allow list names verbatim.
 
@@ -184,10 +201,10 @@ def sandbox(manifest):
             "allowLocalBinding": bool(network["allow_local_binding"]),
         },
         "filesystem": {
-            "allowWrite": allow_write + adapter["filesystem"].get("allowWrite", []) + [DARWIN_TEMP_ROOT],
-            "allowRead": allow_read,
-            "denyRead": without_carve_outs(policy_deny_read(manifest), allow_read),
-            "denyWrite": unique(manifest.permissions["paths"]["deny_edit"] + adapter["filesystem"].get("denyWrite", [])),
+            "allowWrite": for_runtime(allow_write + adapter["filesystem"].get("allowWrite", []) + [DARWIN_TEMP_ROOT]),
+            "allowRead": for_runtime(allow_read),
+            "denyRead": for_runtime(without_carve_outs(policy_deny_read(manifest), allow_read)),
+            "denyWrite": for_runtime(manifest.permissions["paths"]["deny_edit"] + adapter["filesystem"].get("denyWrite", [])),
         },
     }
 
