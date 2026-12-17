@@ -331,7 +331,7 @@ function _wt_add
 
     if not set -q _flag_no_herdr; and _wt_in_herdr
         _ui step "Opening worktree in herdr"
-        if not herdr worktree open --path $target --label $branch $focus_arg
+        if not herdr worktree open --cwd $main_wt --path $target --label $branch $focus_arg
             _ui err "wt: herdr worktree open failed (the worktree was created regardless)"
         end
     end
