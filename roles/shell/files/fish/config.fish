@@ -72,9 +72,10 @@ source $HOME/.config/television/shell/integration.fish
 
 for mode in default insert
     bind --mode $mode alt-c tv_change_dir
-    # Override the upstream Ctrl-R history widget to use substring (exact) matching
-    bind --mode $mode ctrl-r tv_history
 end
+
+# Atuin, sourced after Television so its Ctrl-R binding replaces tv's history widget
+atuin init fish --disable-up-arrow --disable-ai | source
 
 # pnpm
 set -gx PNPM_HOME "$HOME/Library/pnpm"

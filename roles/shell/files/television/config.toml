@@ -139,8 +139,8 @@ mouse-scroll-up = "scroll_preview_up"
 mouse-scroll-down = "scroll_preview_down"
 
 # Shell integration, active in fish via `source $HOME/.config/television/shell/integration.fish`
-# in config.fish. Powers the context-aware autocomplete and history widgets bound
-# to Ctrl-T / Ctrl-R / Alt-C.
+# in config.fish. Powers the context-aware autocomplete widget bound to Ctrl-T;
+# Ctrl-R belongs to Atuin, which config.fish sources afterwards.
 [shell_integration]
 # This specifies the default fallback channel if no other channel is matched.
 fallback_channel = "files"

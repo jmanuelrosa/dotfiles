@@ -58,6 +58,7 @@
     state: directory
     mode: "0755"
   loop:
+    - .config/atuin
     - .config/fish/conf.d
     - .config/fish/functions
     - .config/gcloud-profiles
@@ -83,6 +84,8 @@
     state: link
     force: true
   loop:
+    - src: atuin/config.toml
+      dest: atuin/config.toml
     - src: fish/config.fish
       dest: fish/config.fish
     - src: fish/conf.d/gcloud-profiles/config.json
@@ -202,6 +205,27 @@
   loop_control:
     label: "{{ item.path | basename }}"
   when: (item.path | basename | regex_replace('\.toml$', '')) not in TV_CABLE_ALLOWLIST
+
+# Atuin's data directory depends on its version and environment (~/.atuin/data on
+# 18.x, not XDG), so ask Atuin rather than guess. Read-only, hence safe in check mode;
+# it fails only before Atuin is installed, which skips the import below.
+- name: Find Atuin's data directory
+  ansible.builtin.command: atuin info
+  register: atuin_info
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Atuin documents no deduplication on import, so the marker keeps a re-run from
+# appending fish's whole history a second time.
+- name: Import fish history into Atuin once
+  vars:
+    atuin_db_line: "{{ atuin_info.stdout_lines | select('match', 'client db path: ') | first }}"
+    atuin_import_marker: "{{ atuin_db_line | regex_replace('^client db path: ', '') | dirname }}/fish-history-imported"
+  ansible.builtin.shell: atuin import fish && touch {{ atuin_import_marker }}
+  args:
+    creates: "{{ atuin_import_marker }}"
+  when: atuin_info.rc == 0
 
 - name: Generate television shell integration for fish
   ansible.builtin.shell: tv init fish > {{ HOME }}/.config/television/shell/integration.fish
