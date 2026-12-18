@@ -26,6 +26,7 @@ FISH_PLUGINS:
 
 BREW_PACKAGES:
   formulas:
+    - atuin
     - fish
     - fisher
     - jq
@@ -43,7 +44,6 @@ TV_CABLE_ALLOWLIST:
   - brew-packages
   - dirs
   - files
-  - fish-history
   - git-worktrees
 
 # Separate keychain items keep publish credentials out of private installs.

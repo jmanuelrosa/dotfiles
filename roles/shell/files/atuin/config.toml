@@ -1,0 +1,28 @@
+# Local only: with sync never set up and the update check off, Atuin makes no network requests.
+auto_sync = false
+update_check = false
+
+# Substring matching, as the Television history picker had.
+search_mode = "fulltext"
+# Searches start in the current git repository; outside one, Atuin skips to the next mode.
+filter_mode = "workspace"
+# Enter puts the selection on the prompt to edit rather than running it.
+enter_accept = false
+
+style = "compact"
+inline_height = 15
+
+# Commands matching these unanchored regexes are never recorded.
+# Atuin's built-in secrets_filter already catches well-known token formats; these cover what it cannot recognise by shape.
+history_filter = [
+  "PGPASSWORD=",
+  "--?(token|password|secret)[= ]",
+  "^export .*(TOKEN|SECRET|PASSWORD|KEY|AUTH)=",
+  "^set -.*x .*(TOKEN|SECRET|PASSWORD|KEY|AUTH) ",
+  "curl .*-H ['\"]?(Authorization|Cookie|authorization):",
+  "[Bb]earer [A-Za-z0-9._-]{10,}",
+  "eyJ[A-Za-z0-9_-]{10,}\\.",
+]
+
+[ui]
+columns = ["exit", "duration", "time", "command"]

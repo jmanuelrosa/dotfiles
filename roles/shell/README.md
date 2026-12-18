@@ -1,6 +1,6 @@
 # shell
 
-Provisions Fish, Ghostty, Starship, and Television, plus the pinned standalone `lns` and `shoo` tools.
+Provisions Fish, Ghostty, Starship, Television, and Atuin, plus the pinned standalone `lns` and `shoo` tools.
 Installs packages and Fisher plugins, selects Fish as the login shell, and symlinks the repository's configs into `~/.config`.
 
 ```sh
@@ -35,7 +35,7 @@ See [lns usage](docs/lns.md) and the upstream [shoo documentation](https://githu
 | npm registry tokens from the login keychain, per call | [npm_token](files/fish/functions/npm_token/README.md) |
 | Pi failure capture | [pi_debug](files/fish/functions/pi_debug/README.md) |
 | Tracked PRs from the deliver skill's pr-track script | [prt](files/fish/functions/prt/README.md) |
-| Directory and history pickers | [television](files/fish/functions/television/README.md) |
+| Directory picker | [television](files/fish/functions/television/README.md) |
 | Kura skill picker helpers | [kura](files/fish/functions/kura/README.md) |
 | superfile, changing the shell to its last directory on quit | [superfile](files/fish/functions/superfile/README.md) |
 | Shared output vocabulary | [ui](files/fish/functions/ui/README.md) |
@@ -50,6 +50,9 @@ Tests remain under `files/fish/functions/tests/` and `lib/python/tests/`.
 ## Other configuration
 
 - [config.fish](files/fish/config.fish): interactive startup and key bindings.
+- [Atuin](files/atuin/config.toml): shell history in SQLite with directory, exit code and duration, bound to Ctrl-R with the up arrow left to fish.
+  It stays local, with no sync and no update check, and its `history_filter` keeps credential-bearing commands out.
+  The role imports the existing fish history once, behind a marker in Atuin's data directory; fish keeps its own history, which its autosuggestions read.
 - [Ghostty](files/ghostty/config) and [Starship](files/starship.toml): terminal and prompt configuration.
 - [Television](files/television/config.toml): picker configuration and vendored [cables](files/television/cable/); the role refreshes upstream channels, prunes those outside the allowlist, and generates Fish integration using the installed `tv` version.
 - [secrets.fish.j2](templates/secrets.fish.j2) registers the keychain items for the [npm_token](files/fish/functions/npm_token/README.md) wrappers without exporting credentials.
