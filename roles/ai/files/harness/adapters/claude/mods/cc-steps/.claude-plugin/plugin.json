@@ -1,0 +1,5 @@
+{
+  "name": "cc-steps",
+  "version": "0.1.0",
+  "description": "Collects the commands and edits the sandbox or a permission rule kept from Claude, as steps for you, across every open session"
+}

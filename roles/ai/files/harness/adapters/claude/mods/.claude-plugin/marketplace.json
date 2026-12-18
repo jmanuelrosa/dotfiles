@@ -1,0 +1,24 @@
+{
+  "name": "dotfiles",
+  "description": "Mods kept in the dotfiles repository",
+  "owner": {
+    "name": "dotfiles"
+  },
+  "plugins": [
+    {
+      "name": "cc-anchor",
+      "source": "./cc-anchor",
+      "description": "Pins what each session is for and what comes next above the prompt, and lists every open session with /board"
+    },
+    {
+      "name": "cc-proof",
+      "source": "./cc-proof",
+      "description": "Records which checks really ran since the last edit, shows them above the prompt, and holds /deliver when one failed or went stale"
+    },
+    {
+      "name": "cc-steps",
+      "source": "./cc-steps",
+      "description": "Collects the commands and edits the sandbox or a permission rule kept from Claude, as steps for you, across every open session"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "description": "cc-anchor hooks module",
+  "modules": [
+    "./register.js"
+  ]
+}
