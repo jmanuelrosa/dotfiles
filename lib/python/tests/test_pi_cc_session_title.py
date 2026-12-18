@@ -1,4 +1,4 @@
-"""An unnamed pi session takes its name from the first prompt, and a chosen name is never lost.
+"""An unnamed pi session is named from its first prompt once the first turn completes, and a chosen name is never lost.
 
 The extension is driven in node against a fake pi, because the cases worth asserting are
 orderings: a `/name` or a session switch that lands while the title request is still out.
@@ -49,6 +49,7 @@ process.stdout.write(JSON.stringify({ name: name ?? null, requests, notices }));
 """
 
 PROMPT = {"event": "input", "text": "why does the login page loop?"}
+TURN_END = {"event": "agent_end"}
 SETTLE = {"settle": True}
 
 
@@ -67,33 +68,37 @@ def run(*steps, reply=None, **scenario):
     return json.loads(done.stdout)
 
 
-def test_the_first_prompt_names_the_session_on_the_cheap_model():
-    result = run(PROMPT)
+def test_the_first_completed_turn_names_the_session_on_the_cheap_model():
+    result = run(PROMPT, TURN_END)
     assert result["name"] == "Login redirect loop"
     assert result["requests"] == [{"model": TITLE_MODEL, "prompt": PROMPT["text"]}]
     assert result["notices"] == []
 
 
+def test_the_name_waits_for_the_first_turn_to_complete():
+    assert run(PROMPT) == {"name": None, "requests": [], "notices": []}
+
+
 def test_a_named_session_makes_no_request():
-    assert run(PROMPT, name="mine") == {"name": "mine", "requests": [], "notices": []}
+    assert run(PROMPT, TURN_END, name="mine") == {"name": "mine", "requests": [], "notices": []}
 
 
-def test_later_prompts_make_no_second_request():
-    assert len(run(PROMPT, PROMPT, SETTLE, PROMPT)["requests"]) == 1
+def test_later_turns_make_no_second_request():
+    assert len(run(PROMPT, TURN_END, PROMPT, TURN_END)["requests"]) == 1
 
 
 def test_a_name_given_while_the_request_is_out_wins():
-    assert run(PROMPT, {"rename": "mine"})["name"] == "mine"
+    assert run(PROMPT, TURN_END, {"rename": "mine"})["name"] == "mine"
 
 
 def test_a_title_never_lands_on_the_next_session():
-    result = run(PROMPT, {"event": "session_shutdown"})
+    result = run(PROMPT, TURN_END, {"event": "session_shutdown"})
     assert result["name"] is None
     assert result["notices"] == []
 
 
 def test_the_title_is_cleaned_to_one_line():
-    assert run(PROMPT, reply=says('"Fix the\n login loop"\n'))["name"] == "Fix the login loop"
+    assert run(PROMPT, TURN_END, reply=says('"Fix the\n login loop"\n'))["name"] == "Fix the login loop"
 
 
 @pytest.mark.parametrize("failure", [
@@ -102,14 +107,14 @@ def test_the_title_is_cleaned_to_one_line():
     {"noModel": True},
 ])
 def test_a_failure_warns_and_leaves_the_session_unnamed(failure):
-    result = run(PROMPT, **failure)
+    result = run(PROMPT, TURN_END, **failure)
     assert result["name"] is None
     assert [level for _, level in result["notices"]] == ["warning"]
 
 
-def test_a_failure_is_retried_on_the_next_prompt():
+def test_a_failure_is_not_retried_on_a_later_turn():
     failed = {"stopReason": "error", "content": []}
-    assert len(run(PROMPT, SETTLE, PROMPT, reply=failed)["requests"]) == 2
+    assert len(run(PROMPT, TURN_END, PROMPT, TURN_END, reply=failed)["requests"]) == 1
 
 
 @pytest.mark.parametrize("step, scenario", [
@@ -118,4 +123,4 @@ def test_a_failure_is_retried_on_the_next_prompt():
     (PROMPT, {"mode": "print"}),
 ])
 def test_only_a_typed_prompt_is_titled(step, scenario):
-    assert run(step, **scenario)["requests"] == []
+    assert run(step, TURN_END, **scenario)["requests"] == []

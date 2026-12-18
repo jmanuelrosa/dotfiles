@@ -1,15 +1,13 @@
 /**
- * cc-session-title - an unnamed pi session is named after its first prompt.
- *
+ * cc-session-title - an unnamed pi session is named from its first prompt, once its first turn completes.
  * Claude Code writes a short title for every session; pi leaves one unnamed until `/name`.
  * The name is what `/resume`, the footer, the terminal title and herdr's sidebar show.
  *
- * The request runs beside the agent rather than before it, so a prompt never waits for its
- * title. It uses the model `haiku` redirects to in model-routing.json, since the session's own
- * model is far more than a title needs.
- *
- * `input` rather than `before_agent_start`, because it carries what was typed: by the later
- * event a `/skill:` prompt has become the whole skill.
+ * The prompt is kept on `input`, which carries what was typed (by the later `before_agent_start`
+ * a `/skill:` prompt has become the whole skill). The request runs on `agent_end`, so the
+ * session has its first answer before a title call is made, and beside the agent rather than
+ * before it. It uses the model `haiku` redirects to in model-routing.json, since the session's
+ * own model is far more than a title needs.
  */
 
 import { readFileSync, realpathSync } from "node:fs";
@@ -57,16 +55,30 @@ async function generateTitle(ctx: ExtensionContext, prompt: string, signal: Abor
 }
 
 export default function (pi: ExtensionAPI) {
+  let firstPrompt: string | undefined;
+  // Set once the first turn has completed, so a failed title is never retried on a later turn.
+  let settled = false;
   let pending: AbortController | undefined;
 
   pi.on("session_shutdown", () => {
     pending?.abort();
     pending = undefined;
+    firstPrompt = undefined;
   });
 
   pi.on("input", (event, ctx) => {
     const prompt = event.text.trim();
-    if (ctx.mode !== "tui" || event.source === "extension" || !prompt || pending || pi.getSessionName()) return;
+    if (ctx.mode !== "tui" || event.source === "extension" || !prompt || settled || firstPrompt !== undefined) return;
+    if (pi.getSessionName()) return;
+    firstPrompt = prompt;
+  });
+
+  pi.on("agent_end", (_event, ctx) => {
+    const prompt = firstPrompt;
+    if (prompt === undefined) return;
+    settled = true;
+    firstPrompt = undefined;
+    if (pi.getSessionName()) return;
 
     const request = new AbortController();
     pending = request;
