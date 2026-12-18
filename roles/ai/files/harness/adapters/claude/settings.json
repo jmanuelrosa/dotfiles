@@ -561,6 +561,11 @@
           },
           {
             "type": "command",
+            "command": "~/.claude/hooks/session-name.sh",
+            "timeout": 5
+          },
+          {
+            "type": "command",
             "command": "~/.claude/hooks/herdr-sidebar.sh",
             "timeout": 5
           }
@@ -578,11 +583,6 @@
             "type": "command",
             "command": "~/.claude/hooks/context-nudge.sh",
             "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/session-name.sh",
-            "timeout": 5
           },
           {
             "type": "command",

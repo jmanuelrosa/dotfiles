@@ -7,14 +7,14 @@ An unnamed session is an ID in the resume hint and just the directory in herdr's
 
 ## What it does
 
-The first prompt of an unnamed session is sent to the model `haiku` redirects to in `roles/ai/files/harness/adapters/pi/model-routing.json`, and the short title it returns becomes the session name.
-The request runs in the background, so the prompt never waits for it.
+When the first turn of an unnamed session completes, its first prompt is sent to the model `haiku` redirects to in `roles/ai/files/harness/adapters/pi/model-routing.json`, and the short title it returns becomes the session name.
+The request runs in the background, so the session never waits for it.
 
 - A name set with `--name` or `/name` is never replaced, including one set while the request is out.
-- A failed request shows a warning and leaves the session unnamed, and the next prompt tries again.
+- A failed request shows a warning and leaves the session unnamed. It is not retried, matching Claude's half.
 - Only interactive sessions are named, so print mode and subagents make no extra request.
 
-Claude's half is `hooks/session-name.sh`, which promotes the title Claude already generated.
+Claude's half is `hooks/session-name.sh`, a Stop hook that asks `claude -p` on haiku for the title and writes the same `custom-title` record `/rename` writes.
 
 ## Why not a package
 

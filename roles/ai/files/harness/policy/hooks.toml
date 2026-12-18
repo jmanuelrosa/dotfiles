@@ -151,11 +151,11 @@ script = "context-nudge.sh"
 timeout = 10
 harnesses = ["claude", "pi"]
 
-# Names the session after the title Claude generates from its first prompt. Claude only: pi
-# generates no title, so its cc-session-title extension writes and sets one.
+# Names an unnamed session after its first prompt, once the first turn completes. Claude only:
+# pi names itself in its cc-session-title extension.
 [[hook]]
 id = "session-name"
-event = "prompt_submit"
+event = "stop"
 script = "session-name.sh"
 timeout = 5
 harnesses = ["claude"]
