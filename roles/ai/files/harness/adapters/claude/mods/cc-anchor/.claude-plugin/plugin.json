@@ -1,0 +1,5 @@
+{
+  "name": "cc-anchor",
+  "version": "0.1.0",
+  "description": "Pins what each session is for and what comes next above the prompt, and lists every open session with /board"
+}

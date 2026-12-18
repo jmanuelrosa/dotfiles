@@ -1,0 +1,5 @@
+{
+  "name": "cc-proof",
+  "version": "0.1.0",
+  "description": "Records which checks really ran since the last edit, shows them above the prompt, and holds /deliver when one failed or went stale"
+}

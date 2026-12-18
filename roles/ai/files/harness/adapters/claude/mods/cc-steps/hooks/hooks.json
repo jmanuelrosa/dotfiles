@@ -1,0 +1,6 @@
+{
+  "description": "cc-steps hooks module",
+  "modules": [
+    "./register.js"
+  ]
+}

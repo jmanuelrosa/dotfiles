@@ -139,6 +139,10 @@ HARNESS_LINKS:
         dest: "{{ HOME }}/.claude/settings.json"
       - src: adapters/claude/statusline.sh
         dest: "{{ HOME }}/.claude/statusline.sh"
+      # The local plugin marketplace settings.json names; a directory marketplace loads
+      # its plugins in place, so an edit here reaches the next session or /reload-plugins.
+      - src: adapters/claude/mods
+        dest: "{{ HOME }}/.claude/dotfiles-mods"
       # Claude Code has no user-level AGENTS.md, so the neutral file is its CLAUDE.md.
       # Never also link ~/.claude/AGENTS.md: Claude would read it as an ancestor
       # .claude/AGENTS.md and load the same text twice.
