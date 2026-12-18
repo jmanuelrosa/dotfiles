@@ -62,6 +62,7 @@
       "~/Developer/agent-catalog/bundles",
       "~/Developer/dotfiles/roles/ai/files/harness/adapters/claude/settings.json",
       "~/Developer/**/node_modules",
+      "~/Developer/**/node_modules/**/*",
       "~/.pi/agent/npm/node_modules/pi-ask-user/skills/ask-user"
     ],
     "denyRead": [
