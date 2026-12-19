@@ -6,6 +6,15 @@ permissionPromptMaxAttempts = 2
 allowRead = [
   "~/.pi/agent/npm/node_modules/pi-ask-user/skills/ask-user",
 ]
+# Directory-wide read denies kept out of the OS sandbox and left to pi's permission system,
+# which still refuses them to the read and edit tools. pi-sandbox anchors a `**/` deny at the
+# project and the runtime re-emits it after every allow, so no allow can re-open a package
+# folder that shares the name: @firebase/auth ships `src/core/credentials`, and Biome's
+# scanner dies listing it. The file-level denies (keys, .env, credentials.json) stay here.
+toolOnlyReadDenies = [
+  "**/credentials/**",
+  "**/secrets/**",
+]
 # A linked worktree keeps its index, locks and FETCH_HEAD under the main checkout's
 # .git/worktrees/<name>, and its objects and refs in that .git, both outside the "." pi-sandbox
 # grants, so git commit and fetch fail there. Claude grants the session repo's git dirs itself;

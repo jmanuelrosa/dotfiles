@@ -253,6 +253,25 @@ def test_dropping_a_carve_out_from_denyRead_keeps_every_other_deny():
     assert emit_pi.without_carve_outs(denies, ["~/.gitconfig", "/etc/ssl/cert.pem"]) == ["~/.ssh", "/**/*.pem"]
 
 
+def test_tool_only_denies_leave_the_os_sandbox_but_stay_with_the_tools():
+    """A package folder named `credentials` must be listable by bash, never by pi's tools.
+
+    The runtime re-emits a project-anchored deny after every allow, so keeping these in the
+    OS sandbox blocks Biome inside node_modules however the allow is spelled.
+    """
+    tool_only = manifest.load().adapter("pi")["sandbox"]["filesystem"]["toolOnlyReadDenies"]
+    assert tool_only
+    fs = pi_sandbox()["filesystem"]
+    tool_denies = json.loads((PI_SANDBOX.parent / "permission-system" / "config.json").read_text())["permission"]
+    for pattern in tool_only:
+        path = f"/project/node_modules/pkg/{pattern.strip('*/')}/index.d.ts"
+        assert not any(runtime_covers(d, path) for d in fs["denyRead"] if d.startswith("**/")), f"{pattern} still blocks bash"
+        for layer in ("path_read", "path_write"):
+            denied = [p for p, rule in tool_denies[layer].items() if isinstance(rule, dict) and rule["action"] == "deny"]
+            assert any(covers(p, path) for p in denied), f"{pattern} is open to pi's {layer} layer"
+        assert pattern in fs["denyWrite"], f"{pattern} became writable"
+
+
 def test_the_ssh_keys_are_not_re_allowed_by_the_known_hosts_carve_out():
     """The carve-out has to be the file, never the directory, or it hands over every key."""
     fs = pi_sandbox()["filesystem"]

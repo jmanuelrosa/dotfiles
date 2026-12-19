@@ -185,6 +185,12 @@ def without_carve_outs(denies, allows):
     return [p for p in denies if p not in granted]
 
 
+def os_sandbox_read_denies(manifest, allow_read):
+    """The read denies the OS sandbox enforces: the policy's, minus carve-outs and tool-only denies."""
+    tool_only = set(manifest.adapter(NAME)["sandbox"]["filesystem"].get("toolOnlyReadDenies", []))
+    return [p for p in without_carve_outs(policy_deny_read(manifest), allow_read) if p not in tool_only]
+
+
 def sandbox(manifest):
     network = manifest.sandbox["network"]
     filesystem = manifest.sandbox["filesystem"]
@@ -203,7 +209,7 @@ def sandbox(manifest):
         "filesystem": {
             "allowWrite": for_runtime(allow_write + adapter["filesystem"].get("allowWrite", []) + [DARWIN_TEMP_ROOT]),
             "allowRead": for_runtime(allow_read),
-            "denyRead": for_runtime(without_carve_outs(policy_deny_read(manifest), allow_read)),
+            "denyRead": for_runtime(os_sandbox_read_denies(manifest, allow_read)),
             "denyWrite": for_runtime(manifest.permissions["paths"]["deny_edit"] + adapter["filesystem"].get("denyWrite", [])),
         },
     }
