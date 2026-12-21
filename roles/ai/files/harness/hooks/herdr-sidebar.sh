@@ -16,6 +16,7 @@ Every path is best effort and silent. A status line and a hook both run on the a
 path, and a sidebar is never worth an error there, so a failure leaves the token as it was.
 """
 import argparse
+import glob
 import json
 import os
 import re
@@ -53,6 +54,10 @@ LABELS = _section(VOCAB, "labels")
 
 # Branch names follow `<type>/<TICKET>-<slug>`, where the ticket is a Jira key or `gh-<n>`.
 TICKET = re.compile(r"^[a-z]+/((?:[A-Z][A-Z0-9]*|gh)-\d+)-")
+# The work bundle builds a ticket in `<checkout>/.worktrees/<work-id>-t-<nnn>`, and a review round's
+# fix in the same name plus `-r<n>`. Its ticket id is private, so it never reaches the branch.
+WORK_WORKTREE = re.compile(r"^(.+)-t-(\d+)(?:-r(\d+))?$")
+WORK_TITLE = re.compile(r"^# (?:T-\d+:\s*)?(.+)$", re.MULTILINE)
 # Claude's Notification types that mean the agent waits on an answer rather than a permission;
 # a permission prompt also arrives as PermissionRequest, which names the tool.
 INPUT_NOTIFICATIONS = frozenset({"elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"})
@@ -194,10 +199,44 @@ def ticket_text(cwd, branch):
     """`KEY title` for a ticket branch, the title being the description s-task records."""
     found = TICKET.match(branch or "")
     if not found:
-        return ""
+        return work_ticket_text(cwd)
     title = _git(cwd, "config", f"branch.{branch}.description")
     first = title.splitlines()[0].strip() if title else ""
     return f"{found.group(1)} {first}" if first else found.group(1)
+
+
+def work_ticket_text(cwd):
+    """`<work-id> T-<nnn> [R<n>] title` for a work bundle worktree, "" for any other directory.
+
+    The title comes from the ticket's heading under WORK_ROOT, which every worktree session of the
+    bundle is started with; without it the id alone still names the ticket.
+    """
+    parts = os.path.normpath(cwd or "").split(os.sep)
+    if ".worktrees" not in parts[:-1]:
+        return ""
+    found = WORK_WORKTREE.match(parts[parts.index(".worktrees") + 1])
+    if not found:
+        return ""
+    work, ticket, review_round = found.group(1), f"T-{found.group(2)}", found.group(3)
+    label = f"{work} {ticket} R{review_round}" if review_round else f"{work} {ticket}"
+    title = _work_ticket_title(work, ticket)
+    return f"{label} {title}" if title else label
+
+
+def _work_ticket_title(work, ticket):
+    root = os.environ.get("WORK_ROOT")
+    if not root:
+        return ""
+    for path in glob.glob(os.path.join(glob.escape(root), glob.escape(work), "tickets", f"{ticket}-*", "ticket.md")):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError:
+            return ""
+        body = text.split("---", 2)[-1] if text.startswith("---") else text
+        heading = WORK_TITLE.search(body)
+        return heading.group(1).strip() if heading else ""
+    return ""
 
 
 def context_tokens(pct):
@@ -362,9 +401,26 @@ def poll_pr(cwd, branch, workspace):
     text = pr_text(cwd, branch)
     if text is None:
         return
+    _save(_state_path("pr", workspace), {"branch": branch, "text": text, "at": time.time()})
     args = _metadata_args(ctx, "workspace", workspace)
     args += ["--token", f"{token('pr')}={text}", "--ttl-ms", str(ttl * 1000)] if text else ["--clear-token", token("pr")]
     _herdr(ctx, args)
+
+
+def cached_pr(branch):
+    """The last PR summary polled for this workspace's branch, "" once its TTL has run out.
+
+    Read by the status line, which must never wait on the forge itself.
+    """
+    ctx = _inside()
+    ttl = _number("prTtlSeconds")
+    if not ctx or not ctx["workspace"] or not ttl or not branch:
+        return ""
+    state = _load(_state_path("pr", ctx["workspace"]))
+    if state.get("branch") != branch or time.time() - float(state.get("at") or 0) > ttl:
+        return ""
+    text = state.get("text")
+    return text if isinstance(text, str) else ""
 
 
 def _usage_path():

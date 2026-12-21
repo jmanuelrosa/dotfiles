@@ -177,6 +177,33 @@ def test_a_ticket_branch_reports_its_key_and_recorded_title(env):
     ]
 
 
+def work_worktree(env, name):
+    worktree = env["repo"] / ".worktrees" / name
+    git(env["repo"], "worktree", "add", "-q", "-b", f"chore/{name}", str(worktree))
+    return worktree
+
+
+def test_a_work_worktree_reports_its_private_ticket_and_heading_title(env):
+    tickets = env["tmp"] / "root" / "cross-org" / "tickets" / "T-044-active-partner"
+    tickets.mkdir(parents=True)
+    (tickets / "ticket.md").write_text("---\nid: T-044\n---\n\n# T-044: Refusal reads correctly\n")
+    env["env"]["WORK_ROOT"] = str(env["tmp"] / "root")
+    expected = "cross-org T-044 Refusal reads correctly"
+    out = statusline(env, cwd=work_worktree(env, "cross-org-t-044"))
+    workspace = [call for call in calls(env) if call[:3] == ["workspace", "report-metadata", WORKSPACE]]
+    assert workspace == [
+        ["workspace", "report-metadata", WORKSPACE, "--source", HERDR["source"], "--token", f"{TOKENS['ticket']}={expected}"],
+    ]
+    assert expected in out, "the status line names the ticket its worktree builds"
+
+
+def test_a_review_round_worktree_without_a_work_root_reports_the_id_alone(env):
+    module = load_module()
+    worktree = work_worktree(env, "cross-org-t-039-r1")
+    assert module.work_ticket_text(str(worktree / "src")) == "cross-org T-039 R1"
+    assert module.work_ticket_text(str(env["repo"])) == ""
+
+
 def test_the_pr_poll_reports_a_summary_with_a_ttl(env):
     git(env["repo"], "remote", "add", "origin", "https://github.com/acme/app.git")
     env["env"]["FAKE_GH_REPLY"] = json.dumps({
@@ -191,9 +218,10 @@ def test_the_pr_poll_reports_a_summary_with_a_ttl(env):
     reported = [call for call in calls(env) if "--ttl-ms" in call]
     assert reported and expected in reported[0]
     assert reported[0][reported[0].index("--ttl-ms") + 1] == str(HERDR["prTtlSeconds"] * 1000)
-    statusline(env)
+    out = statusline(env)
     time.sleep(0.5)
     assert len(calls(env, "gh")) == 1, "a second turn inside the refresh window must not poll again"
+    assert f"#7 {HERDR['prGlyphs']['pass']}" in out, "the status line shows the polled PR without polling"
 
 
 def test_claude_last_prompt_follows_the_session_and_not_the_turn_end(env):
