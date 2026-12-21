@@ -18,7 +18,8 @@
     },
     "slack": {
       "type": "http",
-      "url": "https://mcp.slack.com/mcp"
+      "url": "https://mcp.slack.com/mcp",
+      "aliases": ["slack-didomi", "slack-pentla"]
     }
   }
 }

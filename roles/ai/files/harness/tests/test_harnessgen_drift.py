@@ -70,7 +70,7 @@ def test_a_hand_edit_to_pi_mcp_config_is_named(harness):
     cli.build(harness)
     path = harness / emit_pi.MCP
     document = json.loads(path.read_text())
-    document["mcpServers"]["slack"]["url"] = "https://example.invalid/mcp"
+    document["mcpServers"]["slack-pentla"]["url"] = "https://example.invalid/mcp"
     path.write_text(json.dumps(document))
     assert cli.check(harness) == [emit_pi.MCP]
 

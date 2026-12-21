@@ -127,8 +127,8 @@ def native_mcp_tool(server, tool="*"):
 def shared_servers(name, servers):
     """The shared servers a Claude MCP server name refers to.
 
-    Claude names a claude.ai connector `claude_ai_Slack`, while pi reaches the same
-    service through the shared inventory's bare `slack`.
+    Claude prefixes claude.ai connector names with `claude_ai_`, while Pi uses
+    the server name from the MCP inventory.
     """
     wanted = name.lower().removeprefix(CLAUDE_CONNECTOR_PREFIX)
     return [server for server in servers if server.lower() == wanted]
@@ -249,7 +249,7 @@ def permissions(manifest):
         ),
         native_mcp_tool("*"): "ask",
     }
-    servers = mcp.load(manifest.root)
+    servers = mcp.expand_aliases(mcp.load(manifest.root), {})
     for rule in policy["tools"]["allow"]:
         if rule.startswith("mcp__"):
             for name in native_mcp_tools(rule, servers):
@@ -298,7 +298,7 @@ def files(manifest):
     overrides = json.loads((manifest.root / "adapters/pi/mcp.json").read_text())["mcpServers"]
     if overrides.keys() - servers.keys():
         raise ValueError("Pi MCP overrides must name shared servers")
-    pi_servers = {name: {**entry, **overrides.get(name, {})} for name, entry in servers.items()}
+    pi_servers = mcp.expand_aliases(servers, overrides)
     return {SANDBOX: sandbox(manifest), PERMISSIONS: permissions(manifest), HOOKS: hooks(manifest),
             MCP: {"mcpServers": pi_servers}, ENV: dict(manifest.sandbox["env"]),
             SKILL_OVERRIDES: skill_overrides(manifest)}

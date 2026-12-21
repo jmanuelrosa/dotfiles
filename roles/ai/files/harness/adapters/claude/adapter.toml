@@ -7,11 +7,14 @@
 [install]
 mcp_config = "~/.claude.json"
 mcp_state = "~/.claude/.harness-mcp-owned.json"
-# Shared servers Claude reaches another way. Slack refuses dynamic client registration, which a bare
-# HTTP entry relies on, and the claude.ai Slack connector the policy allows already covers it.
 # Notion goes through the `ntn` CLI, and a denied server still loads its instructions at startup.
 # The claude.ai Figma connector covers both Figma accounts.
-mcp_exclude = ["notion", "slack", "figma-personal", "figma-work"]
+mcp_exclude = ["notion", "figma-personal", "figma-work"]
+
+# Slack requires a registered client. Use the public settings from Slack's Claude Code plugin.
+[install.mcp_overrides.slack.oauth]
+clientId = "1601185624273.8899143856786"
+callbackPort = 3118
 
 [sandbox]
 enabled = true
