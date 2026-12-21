@@ -2,6 +2,9 @@ import { basename, forFish, stepOf } from './steps.js'
 
 const KEY = 'session:'
 const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
+// Every mod's band row opens with a label this wide, so cc-anchor, cc-proof and cc-steps line up.
+const LABEL_WIDTH = 'next ›'.length
+const LABEL = 'you'.padEnd(LABEL_WIDTH)
 
 async function recordOf($) {
   const id = await $.session.id()
@@ -93,7 +96,16 @@ export function register(on) {
     const record = await $.store.get(KEY + (await $.session.id()))
     const count = record?.steps?.length ?? 0
     if (count === 0) return next(e)
-    const { Text } = $.ui.resolve(e)
-    return Text({ color: 'yellow', children: [count + (count === 1 ? ' step' : ' steps') + ' for you · /steps'] })
+    const { Box, Text } = $.ui.resolve(e)
+    // Magenta means "waiting on you" in every mod, so it never shares a colour with a warning.
+    return Box({
+      flexDirection: 'row',
+      columnGap: 2,
+      children: [
+        Text({ dimColor: true, children: [LABEL] }),
+        Text({ color: 'magenta', children: [count + (count === 1 ? ' step' : ' steps') + ' waiting'] }),
+        Text({ dimColor: true, children: ['/steps'] }),
+      ],
+    })
   })
 }

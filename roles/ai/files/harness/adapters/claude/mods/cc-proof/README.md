@@ -10,7 +10,7 @@ A summary written at the end of a task says what the model remembers running; th
 - Reads the project's `package.json` scripts and `Makefile` targets at session start, so a check the project defines but nobody ran shows as `not run`.
 - Marks a check stale when a file inside the project is edited after it ran.
   Edits outside the project (plans, memory, scratch) change nothing.
-- **The band** above the prompt: `tests ✓  build ✗  lint stale  e2e not run`.
+- **The band** above the prompt, grouped by state, worst first: `proof  ✗ build  stale: lint  not run: e2e  ✓ tests`.
 - **`/deliver` and `/pr`** are held with a question when, since the last edit, a check failed, went stale or never ran: "Ship anyway" goes on, anything else stops the skill.
   Either way the skill's model reads the ledger beside the prompt, so the PR's verification section starts from fact.
 - **`/proof`** prints the ledger as a Markdown list for a PR body.
