@@ -81,21 +81,26 @@ def apply_claude(root=None, check_only=False):
     excluded = set(install.get("mcp_exclude", []))
     if excluded - shared.keys():
         raise ValueError("Claude mcp_exclude must name shared servers")
-    servers = {name: mcp.for_claude(entry) for name, entry in shared.items() if name not in excluded}
+    included = {name: entry for name, entry in shared.items() if name not in excluded}
+    expanded = mcp.expand_aliases(included, install.get("mcp_overrides", {}))
+    servers = {name: mcp.for_claude(entry) for name, entry in expanded.items()}
+    aliases = {alias for entry in included.values() for alias in entry.get("aliases", [])}
     config = json.loads(config_path.read_text()) if config_path.is_file() else {}
-    changed, names = mcp.plan(config, state_path, servers, "mcpServers")
-    if check_only or not changed:
-        return [f"mcp: {name}" for name in changed]
+    changed, names, adopted = mcp.plan(config, state_path, servers, "mcpServers", adopt=aliases)
+    updates = [f"mcp: {name}" for name in sorted(adopted.union(changed))]
+    if check_only or not updates:
+        return updates
 
-    backup = config_path.with_name(config_path.name + BACKUP_SUFFIX)
-    if config_path.is_file() and not backup.exists():
-        shutil.copy2(config_path, backup)
-    mcp.merge(config, "mcpServers", mcp.names(state_path), servers)
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.touch(mode=0o600, exist_ok=True)
-    config_path.write_text(settings_text(config))
+    if changed:
+        backup = config_path.with_name(config_path.name + BACKUP_SUFFIX)
+        if config_path.is_file() and not backup.exists():
+            shutil.copy2(config_path, backup)
+        mcp.merge(config, "mcpServers", mcp.names(state_path), servers)
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.touch(mode=0o600, exist_ok=True)
+        config_path.write_text(settings_text(config))
     mcp.save_names(state_path, names)
-    return [f"mcp: {name}" for name in changed]
+    return updates
 
 
 def apply_codex(root=None, check_only=False):
@@ -113,7 +118,7 @@ def apply_codex(root=None, check_only=False):
 
     config = tomllib.loads(config_path.read_text()) if config_path.is_file() else {}
     servers = {name: mcp.for_codex(entry) for name, entry in mcp.load(policy.root).items()}
-    mcp_changes, names = mcp.plan(config, state_path, servers, "mcp_servers")
+    mcp_changes, names, _ = mcp.plan(config, state_path, servers, "mcp_servers")
     changes = [f"config: {key}" for key, value in emit_codex.owned(policy).items()
                if merge.get(config, key) != value]
     changes += [f"mcp: {name}" for name in mcp_changes]

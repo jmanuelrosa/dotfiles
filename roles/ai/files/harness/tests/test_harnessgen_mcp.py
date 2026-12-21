@@ -1,4 +1,4 @@
-"""The shared inventory merges by name without adopting app-owned servers."""
+"""The shared inventory merges by name and preserves unrelated app-owned servers."""
 
 import json
 import re
@@ -44,7 +44,7 @@ def test_shared_servers_and_notion_policy():
         "figma-personal": {"type": "http", "url": "https://mcp.figma.com/mcp"},
         "figma-work": {"type": "http", "url": "https://mcp.figma.com/mcp"},
         "notion": {"type": "http", "url": "https://mcp.notion.com/mcp"},
-        "slack": {"type": "http", "url": "https://mcp.slack.com/mcp"},
+        "slack": {"type": "http", "url": "https://mcp.slack.com/mcp", "aliases": ["slack-didomi", "slack-pentla"]},
     }
     assert {"notion", "Notion"} <= set(manifest.load(ROOT).permissions["mcp"]["deny"])
 
@@ -53,21 +53,72 @@ def test_pi_native_config_merges_shared_servers_with_its_overrides():
     shared = mcp.load(ROOT)
     native = json.loads((ROOT / emit_pi.MCP).read_text())["mcpServers"]
     assert native == emit_pi.files(manifest.load(ROOT))[emit_pi.MCP]["mcpServers"]
-    assert set(native) == set(shared)
+    assert set(native) == (set(shared) - {"slack"}) | {"slack-didomi", "slack-pentla"}
     assert native["notion"] == {**shared["notion"], "enabled": False}
     assert "enabled" not in shared["notion"]
-    assert native["slack"]["url"] == shared["slack"]["url"]
-    assert native["slack"]["oauth"] == {
-        "clientId": "185316078694.12036247391600",
-        "callbackUrl": "http://localhost:19876/callback",
-        "scope": "search:read.public channels:read channels:history users:read search:read.users search:read.private search:read.im search:read.mpim groups:read groups:history im:read im:history mpim:read mpim:history",
+    slack = {
+        "type": "http",
+        "url": shared["slack"]["url"],
+        "oauth": {
+            "clientId": "185316078694.12036247391600",
+            "callbackUrl": "http://localhost:19876/callback",
+            "scope": "search:read.public channels:read channels:history users:read search:read.users search:read.private search:read.im search:read.mpim groups:read groups:history im:read im:history mpim:read mpim:history",
+        },
     }
-    assert "auth" not in native["slack"] and "exposeResources" not in native["slack"]
+    assert native["slack-didomi"] == native["slack-pentla"] == slack
 
     ai_role = ROOT.parents[1]
     links = yaml.safe_load((ai_role / "defaults/main.yml").read_text())["HARNESS_LINKS"]["pi"]["files"]
     assert {"src": emit_pi.MCP, "dest": "{{ HOME }}/.pi/agent/mcp.json"} in links
     assert "npm:pi-mcp-adapter" not in json.loads((ROOT / "adapters/pi/settings.json").read_text())["packages"]
+
+
+SLACK_CLAUDE = {
+    "type": "http",
+    "url": "https://mcp.slack.com/mcp",
+    "oauth": {"clientId": "1601185624273.8899143856786", "callbackPort": 3118},
+}
+
+
+def test_fresh_claude_provisions_two_slack_entries_without_changing_codex(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert cli.apply_claude(ROOT) == ["mcp: drawio", "mcp: slack-didomi", "mcp: slack-pentla"]
+    servers = json.loads((tmp_path / ".claude.json").read_text())["mcpServers"]
+    assert servers["slack-didomi"] == servers["slack-pentla"] == SLACK_CLAUDE
+    assert "slack" not in servers
+    codex = cli.apply_codex(ROOT, check_only=True)
+    assert "mcp: slack" in codex
+    assert "mcp: slack-didomi" not in codex and "mcp: slack-pentla" not in codex
+
+
+def test_claude_adopts_matching_slack_entries_without_rewriting_config(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    state = tmp_path / ".claude" / mcp.STATE_FILE
+    state.parent.mkdir()
+    state.write_text('["drawio"]')
+    config = tmp_path / ".claude.json"
+    original = json.dumps({"mcpServers": {
+        "slack-didomi": SLACK_CLAUDE, "slack-pentla": SLACK_CLAUDE, "drawio": mcp.load(ROOT)["drawio"],
+    }})
+    config.write_text(original)
+
+    assert cli.apply_claude(ROOT, check_only=True) == ["mcp: slack-didomi", "mcp: slack-pentla"]
+    assert state.read_text() == '["drawio"]'
+    assert cli.apply_claude(ROOT) == ["mcp: slack-didomi", "mcp: slack-pentla"]
+    assert config.read_text() == original
+    assert not (tmp_path / ".claude.json.harness-bak").exists()
+    assert json.loads(state.read_text()) == ["drawio", "slack-didomi", "slack-pentla"]
+    assert cli.apply_claude(ROOT) == []
+
+
+def test_claude_does_not_adopt_a_different_slack_entry(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config = tmp_path / ".claude.json"
+    original = json.dumps({"mcpServers": {"slack-didomi": {**SLACK_CLAUDE, "oauth": {"clientId": "custom"}}}})
+    config.write_text(original)
+    with pytest.raises(ValueError, match="unmanaged MCP server name collision: slack-didomi"):
+        cli.apply_claude(ROOT)
+    assert config.read_text() == original
 
 
 def test_claude_adds_only_managed_names_and_does_not_rewrite_on_repeat(harness):
@@ -173,6 +224,19 @@ def test_only_portable_stdio_env_and_http_fields_are_accepted(harness):
         mcp.load(root)
     inventory(root, {"notion": {"type": "http", "url": "https://mcp.notion.com/mcp", "headers": {"Authorization": "secret"}}})
     with pytest.raises(ValueError, match="unsupported HTTP fields"):
+        mcp.load(root)
+
+
+@pytest.mark.parametrize("aliases,message", [
+    (["slack/work"], "expected non-empty MCP aliases"),
+    (["slack-work", "slack_work"], "duplicate MCP alias"),
+    (["notion"], "duplicate MCP alias"),
+])
+def test_http_aliases_cannot_be_invalid_or_collide_with_other_servers(harness, aliases, message):
+    root, _ = harness
+    servers = {**FIXTURE_SERVERS, "slack": {**FIXTURE_SERVERS["slack"], "aliases": aliases}}
+    inventory(root, servers)
+    with pytest.raises(ValueError, match=message):
         mcp.load(root)
 
 
