@@ -254,8 +254,7 @@ def herdr_sidebar():
     return module
 
 
-def publish_herdr(workspace, data):
-    sidebar = herdr_sidebar()
+def publish_herdr(sidebar, workspace, data):
     if sidebar is None:
         return
     ctx = data.get("context_window")
@@ -265,6 +264,21 @@ def publish_herdr(workspace, data):
         return sidebar.claude_last_prompt(data.get("session_id"))
     except Exception:  # see herdr_sidebar
         return None
+
+
+def ticket_segment(sidebar, workspace, branch):
+    """The ticket this session builds and its PR, so a worktree tab says which one it is."""
+    if sidebar is None:
+        return None
+    try:
+        ticket = sidebar.ticket_text(workspace_dir(workspace), branch)
+        pr = sidebar.cached_pr(branch)
+    except Exception:  # see herdr_sidebar
+        return None
+    if not ticket and not pr:
+        return None
+    parts = [f"{glyph('ticket')}{BOLD}{ticket}{RESET}" if ticket else None, f"{CYAN}{pr}{RESET}" if pr else None]
+    return " ".join(part for part in parts if part)
 
 
 def tool_version(tool):
@@ -402,11 +416,13 @@ def main():
     workspace = data.get("workspace")
     publish_context_pct(data.get("session_id"), data.get("context_window"))
     branch = git_branch(workspace_dir(workspace))
-    last_prompt = publish_herdr(workspace, data)
+    sidebar = herdr_sidebar()
+    last_prompt = publish_herdr(sidebar, workspace, data)
 
     rows = (
         (  # live picture: identity, context, usage windows, model
             repo_segment(workspace, branch),
+            ticket_segment(sidebar, workspace, branch),
             context_segment(data.get("context_window")),
             usage_segment(data.get("rate_limits")),
             model_segment(data.get("model")),
