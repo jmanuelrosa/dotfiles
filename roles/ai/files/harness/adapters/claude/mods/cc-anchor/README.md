@@ -5,7 +5,7 @@ Coming back to a tab, the question is rarely where it is (the status line says t
 
 ## What it shows
 
-- **The band**, one row above the prompt: the ticket, the goal, and the next step.
+- **The band** above the prompt: the ticket and the goal, then `next ›` and the next step in bold on a row of its own.
   The ticket comes from a `<type>/<TICKET>-<slug>` branch, and the goal from its slug, or from the session's first prompt on a branch without one.
 - **`/anchor <goal>`** replaces the goal; bare, it shows the current one.
 - **`/next <step>`** notes the next step; bare, it clears it.

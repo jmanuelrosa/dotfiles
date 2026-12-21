@@ -11,7 +11,9 @@ const REMIND_AFTER_MS = 3 * 60 * 1000
 // Other sessions write the store without a redraw here, so the open board polls.
 const BOARD_REFRESH_MS = 5 * 1000
 const STATUS_LABEL = { waiting: 'needs you', busy: 'working', idle: 'idle' }
-const STATUS_COLOR = { waiting: 'yellow', busy: 'cyan', idle: undefined }
+// Magenta means "waiting on you" in every mod, so it never shares a colour with a warning.
+const STATUS_COLOR = { waiting: 'magenta', busy: 'cyan', idle: undefined }
+const NEXT_LABEL = 'next ›'
 
 let busySince
 let carried
@@ -175,15 +177,23 @@ export function register(on) {
     const entry = await $.store.get(KEY + (await $.session.id()))
     if (!entry || !(entry.ticket || entry.goal || entry.next)) return next(e)
     const { Box, Text } = $.ui.resolve(e)
-    const children = []
-    if (entry.ticket) children.push(Text({ bold: true, color: 'cyan', children: [entry.ticket] }))
-    if (entry.goal) children.push(Text({ wrap: 'truncate-end', children: [entry.goal] }))
-    children.push(
-      entry.next
-        ? Text({ color: 'yellow', wrap: 'truncate-end', children: ['next: ' + entry.next] })
-        : Text({ dimColor: true, children: ['/next <step>'] }),
-    )
-    return Box({ flexDirection: 'row', columnGap: 2, children })
+    const header = []
+    if (entry.ticket) header.push(Text({ bold: true, color: 'cyan', children: [entry.ticket] }))
+    if (entry.goal) header.push(Text({ wrap: 'truncate-end', children: [entry.goal] }))
+    if (!entry.next) header.push(Text({ dimColor: true, children: ['/next <step>'] }))
+    const rows = []
+    if (header.length > 0) rows.push(Box({ flexDirection: 'row', columnGap: 2, children: header }))
+    // The next step is what to act on, so it gets its own row and is never truncated behind the goal.
+    if (entry.next) {
+      rows.push(
+        Box({
+          flexDirection: 'row',
+          columnGap: 2,
+          children: [Text({ dimColor: true, children: [NEXT_LABEL] }), Text({ bold: true, wrap: 'truncate-end', children: [entry.next] })],
+        }),
+      )
+    }
+    return Box({ flexDirection: 'column', children: rows })
   })
 
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {

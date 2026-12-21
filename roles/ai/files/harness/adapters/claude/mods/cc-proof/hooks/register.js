@@ -6,6 +6,9 @@ const SHIP_COMMANDS = ['deliver', 'pr']
 const SHIP_ANYWAY = 'Ship anyway'
 const COMMAND_MAX = 120
 const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000
+// Every mod's band row opens with a label this wide, so cc-anchor, cc-proof and cc-steps line up.
+const LABEL_WIDTH = 'next ›'.length
+const LABEL = 'proof'.padEnd(LABEL_WIDTH)
 
 let carried
 
@@ -128,15 +131,15 @@ export function register(on) {
     if (!ledger || (!hasRun && ledger.editedAt === undefined)) return next(e)
     const { passed, failed, stale, missing } = verdict(ledger, ledger.expected)
     const { Box, Text } = $.ui.resolve(e)
-    const children = []
-    for (const check of CHECKS) {
-      const label = labelOf(check)
-      if (passed.includes(check)) children.push(Text({ color: 'green', children: [label + ' ✓'] }))
-      else if (failed.includes(check)) children.push(Text({ color: 'red', bold: true, children: [label + ' ✗'] }))
-      else if (stale.includes(check)) children.push(Text({ color: 'yellow', children: [label + ' stale'] }))
-      else if (missing.includes(check)) children.push(Text({ dimColor: true, children: [label + ' not run'] }))
-    }
-    if (children.length === 0) children.push(Text({ dimColor: true, children: ['no checks since the last edit'] }))
+    const names = (checks) => CHECKS.filter((check) => checks.includes(check)).map(labelOf).join(', ')
+    // Grouped by state, worst first, so one word per state replaces one per check.
+    const groups = []
+    if (failed.length > 0) groups.push(Text({ color: 'red', bold: true, children: ['✗ ' + names(failed)] }))
+    if (stale.length > 0) groups.push(Text({ color: 'yellow', children: ['stale: ' + names(stale)] }))
+    if (missing.length > 0) groups.push(Text({ dimColor: true, children: ['not run: ' + names(missing)] }))
+    if (passed.length > 0) groups.push(Text({ color: 'green', children: ['✓ ' + names(passed)] }))
+    if (groups.length === 0) groups.push(Text({ dimColor: true, children: ['no checks since the last edit'] }))
+    const children = [Text({ dimColor: true, children: [LABEL] }), ...groups]
     return Box({ flexDirection: 'row', columnGap: 2, children })
   })
 }

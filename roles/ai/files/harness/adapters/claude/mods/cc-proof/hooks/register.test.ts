@@ -49,7 +49,7 @@ test('records what passed and failed, and what the project defines but never ran
   await clock.advance(1000)
   await bash($, 'pnpm test')
   await bash($, 'pnpm build FAIL')
-  expect(await band($)).toEqual(['tests ✓', 'build ✗', 'e2e not run'])
+  expect(await band($)).toEqual(['proof ', '✗ build', 'not run: e2e', '✓ tests'])
 })
 
 test('an edit after a check makes it stale; an edit outside the project does not', async ($, on) => {
@@ -58,9 +58,9 @@ test('an edit after a check makes it stale; an edit outside the project does not
   await bash($, 'pnpm test')
   await clock.advance(1000)
   await editFile($, '/Users/me/notes/plan.md')
-  expect(await band($)).toEqual(['tests ✓', 'build not run', 'e2e not run'])
+  expect(await band($)).toEqual(['proof ', 'not run: build, e2e', '✓ tests'])
   await editFile($)
-  expect(await band($)).toEqual(['tests stale', 'build not run', 'e2e not run'])
+  expect(await band($)).toEqual(['proof ', 'stale: tests', 'not run: build, e2e'])
 })
 
 test('a background run proves nothing yet', async ($, on) => {
@@ -68,7 +68,7 @@ test('a background run proves nothing yet', async ($, on) => {
   await start($)
   await editFile($)
   await $.tool.call({ tool: 'Bash', command: 'pnpm test', run_in_background: true })
-  expect(await band($)).toEqual(['tests not run', 'build not run', 'e2e not run'])
+  expect(await band($)).toEqual(['proof ', 'not run: tests, build, e2e'])
 })
 
 test('/deliver asks when a check failed, and Stop drops it', async ($, on) => {

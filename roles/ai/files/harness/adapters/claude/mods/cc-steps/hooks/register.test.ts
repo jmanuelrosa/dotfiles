@@ -42,7 +42,7 @@ test('collects refused commands once each and counts them above the prompt', asy
   await bash($, 'git push --force')
   await bash($, 'git push --force')
   await bash($, 'mkdir plugins')
-  expect(await band($)).toEqual(['2 steps for you · /steps'])
+  expect(await band($)).toEqual(['you   ', '2 steps waiting', '/steps'])
 })
 
 test('a refused call still returns its own result to the model', async ($, on) => {

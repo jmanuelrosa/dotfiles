@@ -7,7 +7,7 @@ Work often stops one step short (a denied force-push, a branch delete, a write o
 
 - Watches Bash and file-edit calls, the ones REPL scripts and subagents make included, and records a step when a call is refused by a rule or by auto mode, or fails on a sandbox refusal (`Operation not permitted`).
   You declining a prompt is a decision, so it records nothing.
-- **The band** shows `2 steps for you · /steps` while this session has any.
+- **The band** shows `you  2 steps waiting  /steps` in magenta, the colour every mod keeps for "waiting on you", while this session has any.
 - **`/steps`** lists the steps of every session, this one first: the commands as a fish block starting with `cd` into the session's folder (a command fish would read differently runs through `bash -c`), then why each was refused, then the edits to make by hand.
 - **`/steps clear`** empties this session's list once you have run them.
 
