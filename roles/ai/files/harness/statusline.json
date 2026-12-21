@@ -38,6 +38,7 @@
     "contextStepPct": 5,
     "prRefreshSeconds": 300,
     "prTtlSeconds": 900,
+    "prSeparator": " · ",
     "branchGlyph": "",
     "prGlyphs": { "pass": "✓", "fail": "✗", "pending": "…" },
     "prLabels": {

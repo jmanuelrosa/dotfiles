@@ -10,6 +10,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -222,6 +223,38 @@ def test_the_pr_poll_reports_a_summary_with_a_ttl(env):
     time.sleep(0.5)
     assert len(calls(env, "gh")) == 1, "a second turn inside the refresh window must not poll again"
     assert f"#7 {HERDR['prGlyphs']['pass']}" in out, "the status line shows the polled PR without polling"
+
+
+def wait_for_polls(env, count):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and sum("--ttl-ms" in call for call in calls(env)) < count:
+        time.sleep(0.1)
+    assert sum("--ttl-ms" in call for call in calls(env)) == count
+
+
+def test_each_repository_and_branch_keeps_its_own_pr_in_one_workspace(env):
+    """Panes of one workspace on other branches, or other repos on the same branch, never trade PRs."""
+    def reply(number):
+        env["env"]["FAKE_GH_REPLY"] = json.dumps({"number": number, "state": "OPEN", "reviewDecision": "", "statusCheckRollup": []})
+
+    api, worktree, web = env["repo"], env["tmp"] / "api-wt", env["tmp"] / "web"
+    git(api, "remote", "add", "origin", "https://github.com/acme/api.git")
+    git(api, "switch", "-q", "-c", "feature/bounce")
+    git(api, "worktree", "add", "-q", "-b", "fix/headers", str(worktree))
+    git(env["tmp"], "init", "-q", "-b", "feature/bounce", str(web))
+    git(web, "commit", "-q", "--allow-empty", "-m", "init")
+    git(web, "remote", "add", "origin", "https://github.com/acme/web.git")
+    for polls, (cwd, number) in enumerate([(api, 7), (worktree, 8), (web, 9)], start=1):
+        reply(number)
+        statusline(env, cwd=cwd)
+        wait_for_polls(env, polls)
+    shown = {cwd: statusline(env, cwd=cwd) for cwd in (api, worktree, web)}
+    time.sleep(0.5)
+    assert len(calls(env, "gh")) == 3, "a pane on another branch must not restart this branch's poll"
+    for cwd, number in [(api, 7), (worktree, 8), (web, 9)]:
+        assert re.findall(r"#(\d+)", shown[cwd]) == [str(number)], cwd
+    workspace_pr = [call for call in calls(env) if "--ttl-ms" in call][-1]
+    assert f"{TOKENS['pr']}={HERDR['prSeparator'].join(['#7', '#8', '#9'])}" in workspace_pr, "the sidebar shows every pane's PR"
 
 
 def test_claude_last_prompt_follows_the_session_and_not_the_turn_end(env):

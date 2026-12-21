@@ -272,7 +272,7 @@ def ticket_segment(sidebar, workspace, branch):
         return None
     try:
         ticket = sidebar.ticket_text(workspace_dir(workspace), branch)
-        pr = sidebar.cached_pr(branch)
+        pr = sidebar.cached_pr(workspace_dir(workspace), branch)
     except Exception:  # see herdr_sidebar
         return None
     if not ticket and not pr:
