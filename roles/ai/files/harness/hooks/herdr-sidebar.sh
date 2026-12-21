@@ -17,6 +17,7 @@ path, and a sidebar is never worth an error there, so a failure leaves the token
 """
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
@@ -299,14 +300,15 @@ def _maybe_poll_pr(ctx, cwd, branch):
     before the spawn so the next turn does not start a second poll while this one runs.
     """
     refresh = _number("prRefreshSeconds")
-    if not token("pr") or not refresh or not branch or not ctx["workspace"]:
+    key = _pr_key(cwd, branch)
+    if not token("pr") or not refresh or not key or not ctx["workspace"]:
         return
-    path = _state_path("prpoll", ctx["workspace"])
+    path = _state_path("prpoll", key)
     state = _load(path)
-    fresh = state.get("server") == ctx["server"] and state.get("branch") == branch
+    fresh = state.get("server") == ctx["server"]
     if fresh and time.time() - float(state.get("at") or 0) < refresh:
         return
-    _save(path, {"server": ctx["server"], "branch": branch, "at": time.time()})
+    _save(path, {"server": ctx["server"], "at": time.time()})
     argv = [sys.executable, os.path.realpath(__file__), "pr", "--cwd", cwd, "--branch", branch, "--workspace", ctx["workspace"]]
     try:
         subprocess.Popen(
@@ -315,6 +317,20 @@ def _maybe_poll_pr(ctx, cwd, branch):
         )
     except OSError:
         pass
+
+
+def _pr_key(cwd, branch):
+    """One cache slot per repository and branch.
+
+    A herdr workspace holds panes on many branches, and a cross-repo change gives several repos
+    the same branch name, so neither the workspace nor the branch alone names one PR.
+    """
+    if not branch:
+        return None
+    common_dir = _git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common_dir:
+        return None
+    return hashlib.sha256(f"{os.path.realpath(common_dir)}\n{branch}".encode()).hexdigest()[:16]
 
 
 def _checks_from_github(rollup):
@@ -399,25 +415,48 @@ def poll_pr(cwd, branch, workspace):
     if not ctx or not token("pr") or not ttl:
         return
     text = pr_text(cwd, branch)
-    if text is None:
+    key = _pr_key(cwd, branch)
+    if text is None or not key:
         return
-    _save(_state_path("pr", workspace), {"branch": branch, "text": text, "at": time.time()})
+    _save(_state_path("pr", key), {"text": text, "at": time.time()})
+    text = _workspace_prs(workspace, key, text, ttl)
     args = _metadata_args(ctx, "workspace", workspace)
     args += ["--token", f"{token('pr')}={text}", "--ttl-ms", str(ttl * 1000)] if text else ["--clear-token", token("pr")]
     _herdr(ctx, args)
 
 
-def cached_pr(branch):
-    """The last PR summary polled for this workspace's branch, "" once its TTL has run out.
+def _workspace_prs(workspace, key, text, ttl):
+    """Every PR polled in this workspace within the TTL, joined for its one sidebar token.
+
+    The panes of a workspace sit on different branches, so the token holds all their PRs; a
+    closed pane's entry ages out with the TTL, as the token itself would.
+    """
+    path = _state_path("prs", workspace)
+    now = time.time()
+    entries = {
+        name: entry for name, entry in _load(path).items()
+        if isinstance(entry, dict) and isinstance(entry.get("text"), str) and now - float(entry.get("at") or 0) <= ttl
+    }
+    if text:
+        entries[key] = {"text": text, "at": now}
+    else:
+        entries.pop(key, None)
+    _save(path, entries)
+    return (_text(HERDR, "prSeparator") or " ").join(sorted(entry["text"] for entry in entries.values()))
+
+
+def cached_pr(cwd, branch):
+    """The last PR summary polled for cwd's repository and branch, "" once its TTL has run out.
 
     Read by the status line, which must never wait on the forge itself.
     """
     ctx = _inside()
     ttl = _number("prTtlSeconds")
-    if not ctx or not ctx["workspace"] or not ttl or not branch:
+    key = _pr_key(cwd, branch)
+    if not ctx or not ttl or not key:
         return ""
-    state = _load(_state_path("pr", ctx["workspace"]))
-    if state.get("branch") != branch or time.time() - float(state.get("at") or 0) > ttl:
+    state = _load(_state_path("pr", key))
+    if time.time() - float(state.get("at") or 0) > ttl:
         return ""
     text = state.get("text")
     return text if isinstance(text, str) else ""
