@@ -85,6 +85,15 @@ interface Vocabulary {
   glyphs?: Record<string, string>;
   labels?: Record<string, string>;
   packageManagers?: { lockfile: string; name: string }[];
+  herdr?: { sessionRefreshSeconds?: number };
+}
+
+/** What hooks/herdr-sidebar.sh prints for a session: its ticket, that ticket's PRs, and the ones
+ * that wait on their author. Each is "" when there is nothing to say. */
+interface TicketView {
+  ticket: string;
+  pr: string;
+  action: string;
 }
 
 function loadVocabulary(): Vocabulary {
@@ -100,6 +109,8 @@ const VOCAB = loadVocabulary();
 
 // The herdr sidebar reporter Claude's status line also drives, beside the vocabulary it reads.
 const SIDEBAR_SCRIPT = join(dirname(VOCABULARY_PATH), "hooks", "herdr-sidebar.sh");
+const SESSION_REFRESH_MS = (VOCAB.herdr?.sessionRefreshSeconds ?? 0) * 1000;
+const ACTION_WIDGET = "dotfiles-pr";
 const HANDOFF_PCT = typeof VOCAB.handoffPct === "number" ? VOCAB.handoffPct : undefined;
 
 /** `<emoji> `, or nothing at all when the vocabulary could not be read. */
@@ -134,10 +145,12 @@ const BAR_MIN_WIDTH = 80;
  */
 const KEEP = {
   toolchain: 10,
+  ticket: 20,
   spend: 30,
   lastPrompt: 40,
   statuses: 50,
   repo: 70,
+  pr: 80,
   model: 90,
   context: 100,
 } as const;
@@ -327,6 +340,23 @@ function repoSegment(ctx: ExtensionContext, data: ReadonlyFooterDataProvider, th
   if (branch) parts.push(theme.fg("muted", `(${branch})`));
   if (session) parts.push(theme.fg("dim", `• ${session}`));
   return parts.join(" ");
+}
+
+function parseView(stdout: string): TicketView | undefined {
+  try {
+    const { ticket, pr, action } = JSON.parse(stdout);
+    return [ticket, pr, action].every((text) => typeof text === "string") ? { ticket, pr, action } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The ticket and its PRs as two segments, so a long title gives way before the PRs do. */
+function ticketSegments(view: TicketView | undefined, theme: Theme): Segment[] {
+  return [
+    { text: view?.ticket ? `${glyph("ticket")}${theme.bold(view.ticket)}` : "", keep: KEEP.ticket },
+    { text: view?.pr ? theme.fg("accent", view.pr) : "", keep: KEEP.pr },
+  ];
 }
 
 // The thinking levels that every theme is required to define a colour for. `thinkingMax` and
@@ -602,6 +632,10 @@ class DotfilesFooter implements Component {
   private reported: string | undefined;
   private publishing: Promise<unknown> | undefined;
   private closing = false;
+  private readonly refresh: ReturnType<typeof setInterval> | undefined;
+  private view: TicketView | undefined;
+  // Undefined until the first report, so a band the previous session left is always replaced.
+  private action: string | undefined;
 
   constructor(
     pi: ExtensionAPI,
@@ -616,9 +650,18 @@ class DotfilesFooter implements Component {
     this.theme = theme;
     this.data = data;
     this.unsubscribe = data.onBranchChange(() => tui.requestRender());
+    // A PR moves while its session is idle, so the report is repeated on a timer as well.
+    if (process.env.HERDR_ENV === "1" && SESSION_REFRESH_MS > 0) {
+      this.refresh = setInterval(() => {
+        this.reported = undefined;
+        tui.requestRender();
+      }, SESSION_REFRESH_MS);
+      this.refresh.unref();
+    }
   }
 
   dispose(): void {
+    clearInterval(this.refresh);
     this.unsubscribe();
   }
 
@@ -642,6 +685,7 @@ class DotfilesFooter implements Component {
     this.publishSidebar(prompt);
     const identity: Segment[] = [
       { text: repoSegment(ctx, data, theme), keep: KEEP.repo },
+      ...ticketSegments(this.view, theme),
       { text: contextSegment(ctx, theme, width), keep: KEEP.context },
       { text: modelSegment(ctx, theme), keep: KEEP.model },
     ];
@@ -659,7 +703,8 @@ class DotfilesFooter implements Component {
    *
    * The reporter owns the tokens, their caching and the PR poll, so Claude's status line and
    * this footer cannot drift apart on what the sidebar shows. Render runs per frame, so the
-   * script is spawned only when one of the inputs moves.
+   * script is spawned only when one of the inputs moves or the refresh timer fires. It answers
+   * with the ticket and PRs this footer and the band above the prompt show.
    */
   private publishSidebar(prompt: string): void {
     if (process.env.HERDR_ENV !== "1" || this.publishing || this.closing) return;
@@ -674,6 +719,7 @@ class DotfilesFooter implements Component {
     if (percent !== undefined) args.push("--context-pct", String(percent));
     this.publishing = this.pi
       .exec(SIDEBAR_SCRIPT, args, { timeout: 5000 })
+      .then(({ stdout }) => this.show(parseView(stdout)))
       .catch(() => {})
       .finally(() => {
         this.publishing = undefined;
@@ -681,9 +727,20 @@ class DotfilesFooter implements Component {
       });
   }
 
+  /** Keeps the last view when a report failed, and touches the band only when its text moved. */
+  private show(view: TicketView | undefined): void {
+    if (!view || this.closing) return;
+    this.view = view;
+    if (this.action === view.action) return;
+    this.action = view.action;
+    const band = view.action ? [`${this.theme.fg("dim", "pr")}  ${this.theme.fg("warning", view.action)}`] : undefined;
+    this.ctx.ui.setWidget(ACTION_WIDGET, band);
+  }
+
   async clearSidebar(): Promise<void> {
     if (process.env.HERDR_ENV !== "1") return;
     this.closing = true;
+    clearInterval(this.refresh);
     await this.publishing;
     await this.pi
       .exec(SIDEBAR_SCRIPT, ["clear-last-prompt"], { timeout: 2000 })
