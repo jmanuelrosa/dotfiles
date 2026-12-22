@@ -11,6 +11,11 @@
       "description": "Pins what each session is for and what comes next above the prompt, and lists every open session with /board"
     },
     {
+      "name": "cc-pr",
+      "source": "./cc-pr",
+      "description": "Shows above the prompt when a PR of this session's ticket waits on you: failed checks, requested changes or conflicts"
+    },
+    {
       "name": "cc-proof",
       "source": "./cc-proof",
       "description": "Records which checks really ran since the last edit, shows them above the prompt, and holds /deliver when one failed or went stale"

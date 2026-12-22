@@ -1,0 +1,5 @@
+{
+  "name": "cc-pr",
+  "version": "0.1.0",
+  "description": "Shows above the prompt when a PR of this session's ticket waits on you: failed checks, requested changes or conflicts"
+}
