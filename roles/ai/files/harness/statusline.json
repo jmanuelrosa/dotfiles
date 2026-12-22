@@ -36,9 +36,11 @@
       "pr": "pr"
     },
     "contextStepPct": 5,
-    "prRefreshSeconds": 300,
-    "prTtlSeconds": 900,
+    "sessionRefreshSeconds": 30,
+    "prRefreshSeconds": 60,
+    "prTtlSeconds": 600,
     "prSeparator": " · ",
+    "prPlural": "PRs",
     "branchGlyph": "",
     "prGlyphs": { "pass": "✓", "fail": "✗", "pending": "…" },
     "prLabels": {
@@ -47,6 +49,11 @@
       "REVIEW_REQUIRED": "review",
       "MERGED": "merged",
       "CLOSED": "closed"
+    },
+    "prNeeds": {
+      "fail": "checks failed",
+      "CHANGES_REQUESTED": "changes requested",
+      "conflict": "has conflicts"
     },
     "waiting": { "prefix": "waiting", "input": "input" }
   },

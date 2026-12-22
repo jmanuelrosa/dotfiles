@@ -5,12 +5,17 @@
 
 herdr renders its agent and space rows from tokens a pane or a workspace reports, and only
 the agent knows its context fill, its ticket or why it is waiting. This is the one reporter
-behind those tokens, reached four ways:
+behind those tokens, reached five ways:
 
-    statusline.sh imports it      each Claude turn: branch, context, ticket, PR poll, usage
-    herdr-sidebar.sh report       pi's footer, whenever its context, branch or last prompt changes
+    statusline.sh imports it      each Claude turn and on a timer: branch, context, ticket, PRs, usage
+    herdr-sidebar.sh report       pi's footer, on a change and on a timer; prints the session's view
+    herdr-sidebar.sh show         the same view and nothing reported, for the cc-pr mod
     herdr-sidebar.sh [hook]       Claude's prompt, session lifecycle and blocked-state hooks
     herdr-sidebar.sh pr / usage   the detached PR poll, and herdr's tab bar command
+
+PRs belong to a ticket rather than to a session: each poll writes one record per ticket (or per
+repository and branch, without one), and every session on that ticket reads it, whichever
+harness opened the PR.
 
 Every path is best effort and silent. A status line and a hook both run on the agent's hot
 path, and a sidebar is never worth an error there, so a failure leaves the token as it was.
@@ -50,6 +55,7 @@ HERDR = _section(VOCAB, "herdr")
 TOKENS = _section(HERDR, "tokens")
 PR_GLYPHS = _section(HERDR, "prGlyphs")
 PR_LABELS = _section(HERDR, "prLabels")
+PR_NEEDS = _section(HERDR, "prNeeds")
 WAITING = _section(HERDR, "waiting")
 LABELS = _section(VOCAB, "labels")
 
@@ -58,6 +64,9 @@ TICKET = re.compile(r"^[a-z]+/((?:[A-Z][A-Z0-9]*|gh)-\d+)-")
 # The work bundle builds a ticket in `<checkout>/.worktrees/<work-id>-t-<nnn>`, and a review round's
 # fix in the same name plus `-r<n>`. Its ticket id is private, so it never reaches the branch.
 WORK_WORKTREE = re.compile(r"^(.+)-t-(\d+)(?:-r(\d+))?$")
+WORK_TAB = re.compile(r"\bT-\d+\b")
+PR_URL = re.compile(r"https?://[^\s\"'<>]+?/(?:pull|merge_requests)/\d+")
+PR_REPO = re.compile(r"/([^/]+)/(?:-/)?(?:pull|merge_requests)/(\d+)$")
 WORK_TITLE = re.compile(r"^# (?:T-\d+:\s*)?(.+)$", re.MULTILINE)
 # Claude's Notification types that mean the agent waits on an answer rather than a permission;
 # a permission prompt also arrives as PermissionRequest, which names the tool.
@@ -136,6 +145,7 @@ def _inside():
         "source": source,
         "pane": os.environ.get("HERDR_PANE_ID"),
         "workspace": os.environ.get("HERDR_WORKSPACE_ID"),
+        "tab": os.environ.get("HERDR_TAB_ID"),
     }
 
 
@@ -156,22 +166,30 @@ def _metadata_args(ctx, scope, target):
     return [scope, "report-metadata", target, "--source", ctx["source"]]
 
 
-def patch_tokens(ctx, scope, target, wanted, *, cache_kind=None):
-    """Send only the tokens whose value moved since this server last accepted them."""
+def patch_tokens(ctx, scope, target, wanted, *, cache_kind=None, ttl=None):
+    """Send only the tokens whose value moved since this server last accepted them.
+
+    With a ttl herdr drops them once nothing reports any more, so an unmoved value is sent again
+    halfway through it.
+    """
     if not target or not wanted:
         return
     path = _state_path(cache_kind or scope, target)
     state = _load(path)
     known = state.get("tokens") if state.get("server") == ctx["server"] else None
     known = known if isinstance(known, dict) else {}
-    changed = {name: value for name, value in wanted.items() if known.get(name, "") != value}
+    now = time.time()
+    expiring = bool(ttl) and now - float(state.get("at") or 0) > ttl / 2
+    changed = {name: value for name, value in wanted.items() if known.get(name, "") != value or (value and expiring)}
     if not changed:
         return
     args = _metadata_args(ctx, scope, target)
     for name, value in changed.items():
         args += ["--token", f"{name}={value}"] if value else ["--clear-token", name]
+    if ttl and any(changed.values()):
+        args += ["--ttl-ms", str(ttl * 1000)]
     if _herdr(ctx, args):
-        _save(path, {**state, "server": ctx["server"], "tokens": {**known, **changed}})
+        _save(path, {**state, "server": ctx["server"], "at": now, "tokens": {**known, **changed}})
 
 
 def _git(cwd, *args):
@@ -196,48 +214,120 @@ def repo_facts(cwd):
     return ("" if branch == "HEAD" else branch), linked
 
 
-def ticket_text(cwd, branch):
+def _work_root(cwd):
+    """WORK_ROOT, else the nearest `.work` above cwd and below home, as the work bundle resolves it."""
+    root = os.environ.get("WORK_ROOT")
+    if root:
+        return root
+    home = os.path.expanduser("~")
+    directory = os.path.abspath(cwd) if cwd else home
+    while directory not in (home, os.path.dirname(directory)):
+        if os.path.isdir(os.path.join(directory, ".work")):
+            return os.path.join(directory, ".work")
+        directory = os.path.dirname(directory)
+    return None
+
+
+def _ticket_dirs(root, work, ticket):
+    if not root:
+        return []
+    return glob.glob(os.path.join(glob.escape(root), work, "tickets", f"{ticket}-*", ""))
+
+
+def worktree_ticket(cwd):
+    """The work bundle ticket a `.worktrees/<work-id>-t-<nnn>` directory builds, or None."""
+    parts = os.path.normpath(cwd or "").split(os.sep)
+    if ".worktrees" not in parts[:-1]:
+        return None
+    found = WORK_WORKTREE.match(parts[parts.index(".worktrees") + 1])
+    if not found:
+        return None
+    work, ticket = found.group(1), f"T-{found.group(2)}"
+    dirs = _ticket_dirs(_work_root(cwd), glob.escape(work), ticket)
+    return {"work": work, "id": ticket, "round": found.group(3), "dir": dirs[0] if dirs else None, "built_here": True}
+
+
+def tab_ticket(ctx, cwd):
+    """The ticket the herdr tab is named after, for a session building it from the home repo.
+
+    Only when exactly one open work has that ticket, because the name does not say which work.
+    """
+    root = _work_root(cwd)
+    if not ctx or not ctx["tab"] or not root:
+        return None
+    found = WORK_TAB.search(_tab_label(ctx))
+    dirs = _ticket_dirs(root, "*", found.group(0)) if found else []
+    if len(dirs) != 1:
+        return None
+    work = os.path.basename(os.path.dirname(os.path.dirname(os.path.normpath(dirs[0]))))
+    return {"work": work, "id": found.group(0), "round": None, "dir": dirs[0], "built_here": False}
+
+
+def _tab_label(ctx):
+    """The tab's name, asked of herdr once per refresh rather than once per turn."""
+    path = _state_path("tab", ctx["tab"])
+    state = _load(path)
+    if time.time() - float(state.get("at") or 0) < (_number("prRefreshSeconds") or 0):
+        return _text(state, "label") or ""
+    done = _run([ctx["herdr"], "tab", "get", ctx["tab"]])
+    try:
+        data = json.loads(done.stdout) if done is not None and done.returncode == 0 else {}
+    except ValueError:
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    label = _text(_section(_section(data, "result") or data, "tab"), "label") or ""
+    _save(path, {"label": label, "at": time.time()})
+    return label
+
+
+def ticket_text(cwd, branch, work=None):
     """`KEY title` for a ticket branch, the title being the description s-task records."""
     found = TICKET.match(branch or "")
     if not found:
-        return work_ticket_text(cwd)
+        return work_ticket_text(work or worktree_ticket(cwd))
     title = _git(cwd, "config", f"branch.{branch}.description")
     first = title.splitlines()[0].strip() if title else ""
     return f"{found.group(1)} {first}" if first else found.group(1)
 
 
-def work_ticket_text(cwd):
-    """`<work-id> T-<nnn> [R<n>] title` for a work bundle worktree, "" for any other directory.
-
-    The title comes from the ticket's heading under WORK_ROOT, which every worktree session of the
-    bundle is started with; without it the id alone still names the ticket.
-    """
-    parts = os.path.normpath(cwd or "").split(os.sep)
-    if ".worktrees" not in parts[:-1]:
-        return ""
-    found = WORK_WORKTREE.match(parts[parts.index(".worktrees") + 1])
-    if not found:
-        return ""
-    work, ticket, review_round = found.group(1), f"T-{found.group(2)}", found.group(3)
-    label = f"{work} {ticket} R{review_round}" if review_round else f"{work} {ticket}"
-    title = _work_ticket_title(work, ticket)
-    return f"{label} {title}" if title else label
+def _work_ticket_id(work):
+    return f"{work['id']} R{work['round']}" if work["round"] else work["id"]
 
 
-def _work_ticket_title(work, ticket):
-    root = os.environ.get("WORK_ROOT")
-    if not root:
+def work_ticket_text(work):
+    """`<work-id> T-<nnn> [R<n>] title` for a work bundle ticket, "" without one."""
+    if not work:
         return ""
-    for path in glob.glob(os.path.join(glob.escape(root), glob.escape(work), "tickets", f"{ticket}-*", "ticket.md")):
-        try:
-            with open(path, encoding="utf-8") as fh:
-                text = fh.read()
-        except OSError:
-            return ""
-        body = text.split("---", 2)[-1] if text.startswith("---") else text
-        heading = WORK_TITLE.search(body)
-        return heading.group(1).strip() if heading else ""
-    return ""
+    label = f"{work['work']} {_work_ticket_id(work)}"
+    body = _ticket_parts(work)[1]
+    heading = WORK_TITLE.search(body)
+    return f"{label} {heading.group(1).strip()}" if heading else label
+
+
+def _ticket_parts(work):
+    """(frontmatter, body) of the ticket's ticket.md, both "" when it cannot be read."""
+    if not work or not work["dir"]:
+        return "", ""
+    try:
+        with open(os.path.join(work["dir"], "ticket.md"), encoding="utf-8") as fh:
+            text = fh.read()
+    except (OSError, UnicodeDecodeError):
+        return "", ""
+    if not text.startswith("---"):
+        return "", text
+    _, front, body = (text.split("---", 2) + ["", ""])[:3]
+    return front, body
+
+
+def _listed_prs(work):
+    """The PR URLs in the `pr` field of the ticket, inline or one per repository below it."""
+    urls, inside = [], False
+    for line in _ticket_parts(work)[0].splitlines():
+        if line[:1] not in ("", " ", "\t", "-"):
+            inside = line.startswith("pr:")
+        if inside:
+            urls += PR_URL.findall(line)
+    return urls
 
 
 def context_tokens(pct):
@@ -262,54 +352,165 @@ def branch_text(branch):
 
 
 def report_agent(cwd, context_pct=None, last_prompt=None):
-    """Everything an agent turn knows: pane tokens, workspace tokens, and a due PR poll."""
+    """Everything an agent turn knows, reported to herdr, and the session's view for its own footer."""
     ctx = _inside()
-    if not ctx:
-        return
-    if last_prompt is not None:
+    if ctx and last_prompt is not None:
         report_last_prompt(last_prompt, ctx)
     facts = repo_facts(cwd)
     branch = facts[0] if facts else ""
+    found = _session(ctx, cwd, branch)
+    if not ctx:
+        return found["view"]
 
     pane = context_tokens(context_pct)
     if token("branch"):
         pane[token("branch")] = "" if not facts or facts[1] else branch_text(branch)
+    if token("pr"):
+        pane[token("pr")] = found["view"]["pr"]
+        if token("ticket"):
+            pane[token("ticket")] = found["short"] if found["view"]["pr"] else ""
     patch_tokens(ctx, "pane", ctx["pane"], pane)
-
-    if token("ticket") and ctx["workspace"]:
-        ticket = _cached_ticket(ctx, cwd, branch)
-        patch_tokens(ctx, "workspace", ctx["workspace"], {token("ticket"): ticket})
-    _maybe_poll_pr(ctx, cwd, branch)
+    _report_workspace(ctx, found)
+    _maybe_poll_prs(ctx, cwd, branch, found)
+    return found["view"]
 
 
-def _cached_ticket(ctx, cwd, branch):
-    """One `git config` read per branch rather than per turn."""
-    path = _state_path("ticket", ctx["pane"] or ctx["workspace"])
-    state = _load(path)
-    if state.get("branch") == branch and isinstance(state.get("text"), str):
-        return state["text"]
-    text = ticket_text(cwd, branch)
-    _save(path, {"branch": branch, "text": text})
-    return text
+def session_view(cwd):
+    """`ticket`, `pr` and `action` for a session in cwd, read from the records and never polled."""
+    facts = repo_facts(cwd)
+    return _session(_inside(), cwd, facts[0] if facts else "")["view"]
 
 
-def _maybe_poll_pr(ctx, cwd, branch):
-    """Start a detached PR poll when the last one for this branch is older than the refresh.
+def _session(ctx, cwd, branch):
+    """What a session works on: its ticket, the record its PRs live in, and the texts shown for them."""
+    keyed = TICKET.match(branch or "")
+    work = None if keyed else worktree_ticket(cwd) or tab_ticket(ctx, cwd)
+    if work:
+        source = os.path.realpath(work["dir"]) if work["dir"] else f"{work['work']} {work['id']}"
+        record = hashlib.sha256(source.encode()).hexdigest()[:16]
+    else:
+        record = _pr_key(cwd, branch)
+    entries = _live_prs(record)
+    home = _home_name(work)
+    return {
+        "work": work,
+        "record": record,
+        "short": _work_ticket_id(work) if work else keyed.group(1) if keyed else "",
+        "view": {
+            "ticket": ticket_text(cwd, branch, work),
+            "pr": _prs_text(entries, home),
+            "action": _action_text(entries, home),
+        },
+    }
+
+
+def _home_name(work):
+    """The home repo's name, which its repositories usually repeat as a prefix; None without a ticket."""
+    if not work:
+        return None
+    if not work["dir"]:
+        return ""
+    root = os.path.normpath(os.path.join(work["dir"], "..", "..", ".."))
+    return os.path.basename(os.path.dirname(root) if os.path.basename(root) == ".work" else root)
+
+
+def _live_prs(record):
+    """The PRs of a record that were read within the TTL, in a stable order."""
+    ttl = _number("prTtlSeconds")
+    if not record or not ttl:
+        return []
+    now = time.time()
+    prs = _section(_load(_state_path("record", record)), "prs")
+    live = [pr for pr in prs.values() if isinstance(pr, dict) and now - float(pr.get("at") or 0) <= ttl]
+    return sorted(live, key=lambda pr: (pr["repo"], pr["number"]))
+
+
+def _repo_label(pr, home):
+    """A ticket spans repositories, so its PRs name theirs; a branch's PR is in the one at hand."""
+    if home is None:
+        return ""
+    return pr["repo"].removeprefix(f"{home}-") if home else pr["repo"]
+
+
+def _prs_text(entries, home):
+    return _joined(f"{_repo_label(pr, home)}{pr['text']}" for pr in entries)
+
+
+def _action_text(entries, home):
+    """The PRs that wait on their author, and why; "" when none does."""
+    waiting = [(pr, [PR_NEEDS[need] for need in pr["needs"] if _text(PR_NEEDS, need)]) for pr in entries]
+    return _joined(f"{_repo_label(pr, home)}{pr['ref']} {', '.join(needs)}" for pr, needs in waiting if needs)
+
+
+def _joined(parts):
+    return (_text(HERDR, "prSeparator") or " ").join(parts)
+
+
+def _report_workspace(ctx, found):
+    """The space row: a lone ticket and its PRs in full, or only a count once there are several.
+
+    herdr keeps one value per token and workspace, so which PR is whose is left to the agent rows.
+    """
+    ttl = _number("prTtlSeconds")
+    if not ctx["workspace"] or not ctx["pane"] or not ttl:
+        return
+    path = _state_path("members", ctx["workspace"])
+    now = time.time()
+    members = {
+        pane: member for pane, member in _load(path).items()
+        if isinstance(member, dict) and now - float(member.get("at") or 0) <= ttl
+    }
+    view = found["view"]
+    members.pop(ctx["pane"], None)
+    if view["ticket"] or view["pr"]:
+        members[ctx["pane"]] = {"record": found["record"], "ticket": view["ticket"], "pr": view["pr"], "at": now}
+    _save(path, members)
+    if token("ticket"):
+        tickets = {member["ticket"] for member in members.values() if member["ticket"]}
+        patch_tokens(ctx, "workspace", ctx["workspace"], {token("ticket"): tickets.pop() if len(tickets) == 1 else ""})
+    if token("pr"):
+        shown = {member["record"]: member["pr"] for member in members.values() if member["pr"]}
+        text = next(iter(shown.values())) if len(shown) == 1 else _count_text(shown)
+        patch_tokens(ctx, "workspace", ctx["workspace"], {token("pr"): text}, cache_kind="workspace-pr", ttl=ttl)
+
+
+def _count_text(records):
+    """`3 PRs ✗ changes`: how many are open and the worst state among them."""
+    prs = [pr for record in records for pr in _live_prs(record)]
+    if not prs:
+        return ""
+    noun = _text(HERDR, "prPlural") or ""
+    unmerged = [pr for pr in prs if pr["state"] == "OPEN"]
+    if not unmerged:
+        return " ".join(part for part in (str(len(prs)), noun, _text(PR_LABELS, "MERGED")) if part)
+    checks = {pr["checks"] for pr in unmerged}
+    worst = next((state for state in ("fail", "pending", "pass") if state in checks), None)
+    changes = any("CHANGES_REQUESTED" in pr["needs"] for pr in unmerged)
+    parts = [str(len(unmerged)), noun, _text(PR_GLYPHS, worst) if worst else None, _text(PR_LABELS, "CHANGES_REQUESTED") if changes else None]
+    return " ".join(part for part in parts if part)
+
+
+def _maybe_poll_prs(ctx, cwd, branch, found):
+    """Start a detached PR poll when this session's last one is older than the refresh.
 
     Detached because the status line must never wait on the network. The timestamp is written
-    before the spawn so the next turn does not start a second poll while this one runs.
+    before the spawn so the next turn does not start a second poll while this one runs. Sessions
+    on one ticket each poll, because each may be the only one on its repository's branch.
     """
     refresh = _number("prRefreshSeconds")
-    key = _pr_key(cwd, branch)
-    if not token("pr") or not refresh or not key or not ctx["workspace"]:
+    record, work = found["record"], found["work"]
+    if not token("pr") or not refresh or not record:
         return
-    path = _state_path("prpoll", key)
-    state = _load(path)
-    fresh = state.get("server") == ctx["server"]
-    if fresh and time.time() - float(state.get("at") or 0) < refresh:
+    path = _state_path("prpoll", f"{record}-{_pr_key(cwd, branch) or 'tab'}")
+    if time.time() - float(_load(path).get("at") or 0) < refresh:
         return
-    _save(path, {"server": ctx["server"], "at": time.time()})
-    argv = [sys.executable, os.path.realpath(__file__), "pr", "--cwd", cwd, "--branch", branch, "--workspace", ctx["workspace"]]
+    _save(path, {"at": time.time()})
+    argv = [sys.executable, os.path.realpath(__file__), "pr", "--cwd", cwd, "--record", record]
+    # A session linked by its tab name sits on some other branch, whose PR is not the ticket's.
+    if branch and (not work or work["built_here"]):
+        argv += ["--branch", branch]
+    if work:
+        argv += ["--ticket-dir", work["dir"] or ""]
     try:
         subprocess.Popen(
             argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -368,98 +569,104 @@ def _summary(number, state, checks, review):
     return " ".join(part for part in parts if part)
 
 
-def summarize_github(data):
-    number = data.get("number")
-    if not isinstance(number, int):
-        return ""
+def _needs(checks, review, conflicts):
+    reasons = {"fail": checks == "fail", "CHANGES_REQUESTED": review == "CHANGES_REQUESTED", "conflict": conflicts}
+    return [name for name, applies in reasons.items() if applies]
+
+
+def _pr(ref, url, state, checks, review, conflicts):
+    """One PR as the record keeps it, or {} for an answer that names none."""
+    found = PR_REPO.search(url or "")
+    if not found:
+        return {}
+    state = state if state in ("MERGED", "CLOSED") else "OPEN"
+    return {
+        "url": url, "repo": found.group(1), "number": int(found.group(2)), "ref": ref, "state": state,
+        "checks": checks, "text": _summary(ref, state, checks, review),
+        "needs": _needs(checks, review, conflicts) if state == "OPEN" else [], "at": time.time(),
+    }
+
+
+def pr_from_github(data):
     checks = _checks_from_github(data.get("statusCheckRollup"))
-    return _summary(f"#{number}", data.get("state"), checks, data.get("reviewDecision"))
+    conflicts = data.get("mergeable") == "CONFLICTING"
+    return _pr(f"#{data.get('number')}", data.get("url"), data.get("state"), checks, data.get("reviewDecision"), conflicts)
 
 
-def summarize_gitlab(data):
-    iid = data.get("iid")
-    if not isinstance(iid, int):
-        return ""
+def pr_from_gitlab(data):
     state = {"merged": "MERGED", "closed": "CLOSED"}.get(data.get("state"))
     review = GITLAB_REVIEW.get(data.get("detailed_merge_status"))
-    return _summary(f"!{iid}", state, _checks_from_gitlab(data.get("head_pipeline")), review)
+    checks = _checks_from_gitlab(data.get("head_pipeline"))
+    return _pr(f"!{data.get('iid')}", data.get("web_url"), state, checks, review, data.get("has_conflicts") is True)
 
 
-def pr_text(cwd, branch):
-    """The PR or MR summary, "" when the branch has none, None when the forge did not answer."""
-    remote = _git(cwd, "remote", "get-url", "origin") or ""
-    if "github" in remote:
-        argv = ["gh", "pr", "view", branch, "--json", "number,state,reviewDecision,statusCheckRollup"]
-        summarize, missing = summarize_github, "no pull requests found"
-    elif remote:
-        argv = ["glab", "mr", "view", branch, "--output", "json"]
-        summarize, missing = summarize_gitlab, "no open merge request"
+def _ask_forge(cwd, forge, target, repo=()):
+    """The PR or MR as a record entry, {} when there is none, None when the forge did not answer."""
+    if forge == "github":
+        fields = "number,url,state,reviewDecision,statusCheckRollup,mergeable"
+        argv, read, missing = ["gh", "pr", "view", target, "--json", fields], pr_from_github, "no pull requests found"
     else:
-        return None
+        argv, read, missing = ["glab", "mr", "view", target, *repo, "--output", "json"], pr_from_gitlab, "no open merge request"
     done = _run(argv, cwd=cwd, timeout=20)
     if done is None:
         return None
     if done.returncode != 0:
-        return "" if missing in (done.stderr or "").lower() else None
+        return {} if missing in f"{done.stdout}{done.stderr}".lower() else None
     try:
         data = json.loads(done.stdout)
     except ValueError:
         return None
-    return summarize(data) if isinstance(data, dict) else None
+    return read(data) if isinstance(data, dict) else None
 
 
-def poll_pr(cwd, branch, workspace):
-    """Report the PR summary with a TTL, so a poller that stops running stops being believed."""
-    ctx = _inside()
-    ttl = _number("prTtlSeconds")
-    if not ctx or not token("pr") or not ttl:
-        return
-    text = pr_text(cwd, branch)
-    key = _pr_key(cwd, branch)
-    if text is None or not key:
-        return
-    _save(_state_path("pr", key), {"text": text, "at": time.time()})
-    text = _workspace_prs(workspace, key, text, ttl)
-    args = _metadata_args(ctx, "workspace", workspace)
-    args += ["--token", f"{token('pr')}={text}", "--ttl-ms", str(ttl * 1000)] if text else ["--clear-token", token("pr")]
-    _herdr(ctx, args)
+def branch_pr(cwd, branch):
+    remote = _git(cwd, "remote", "get-url", "origin")
+    if not remote:
+        return None
+    return _ask_forge(cwd, "github" if "github" in remote else "gitlab", branch)
 
 
-def _workspace_prs(workspace, key, text, ttl):
-    """Every PR polled in this workspace within the TTL, joined for its one sidebar token.
+def url_pr(cwd, url):
+    project, _, number = url.partition("/-/merge_requests/")
+    if number:
+        return _ask_forge(cwd, "gitlab", number, ("--repo", project))
+    return _ask_forge(cwd, "github", url)
 
-    The panes of a workspace sit on different branches, so the token holds all their PRs; a
-    closed pane's entry ages out with the TTL, as the token itself would.
+
+def poll_prs(cwd, record, branch=None, ticket_dir=None):
+    """Refresh a record: the branch's own PR, and for a ticket every PR it lists or was seen with.
+
+    The ticket names its PRs only once a skill records them, so the branch covers the time before.
+    A PR another session read moments ago is left alone, and one the forge did not answer for
+    keeps its last reading until the TTL.
     """
-    path = _state_path("prs", workspace)
-    now = time.time()
-    entries = {
-        name: entry for name, entry in _load(path).items()
-        if isinstance(entry, dict) and isinstance(entry.get("text"), str) and now - float(entry.get("at") or 0) <= ttl
-    }
-    if text:
-        entries[key] = {"text": text, "at": now}
+    path = _state_path("record", record)
+    known = _section(_load(path), "prs")
+    listed = _listed_prs({"dir": ticket_dir}) if ticket_dir else []
+    fresh, dropped = {}, set()
+    own = branch_pr(cwd, branch) if branch else {}
+    if own:
+        fresh[own["url"]] = own
+    if ticket_dir is None:
+        # The record is the branch's alone, so an answer replaces whatever PR it had before.
+        dropped = set() if own is None else set(known) - set(fresh)
     else:
-        entries.pop(key, None)
-    _save(path, entries)
-    return (_text(HERDR, "prSeparator") or " ").join(sorted(entry["text"] for entry in entries.values()))
-
-
-def cached_pr(cwd, branch):
-    """The last PR summary polled for cwd's repository and branch, "" once its TTL has run out.
-
-    Read by the status line, which must never wait on the forge itself.
-    """
-    ctx = _inside()
-    ttl = _number("prTtlSeconds")
-    key = _pr_key(cwd, branch)
-    if not ctx or not ttl or not key:
-        return ""
-    state = _load(_state_path("pr", key))
-    if time.time() - float(state.get("at") or 0) > ttl:
-        return ""
-    text = state.get("text")
-    return text if isinstance(text, str) else ""
+        now, recent = time.time(), (_number("prRefreshSeconds") or 0) / 2
+        for url in dict.fromkeys([*listed, *known]):
+            last = known.get(url)
+            if url in fresh or (last and now - float(last.get("at") or 0) < recent):
+                continue
+            if last and last.get("state") == "MERGED":
+                fresh[url] = {**last, "at": now}
+                continue
+            answer = url_pr(cwd, url)
+            if answer:
+                fresh[url] = answer
+            if answer is not None and url not in listed and answer.get("state") not in ("OPEN", "MERGED"):
+                dropped.add(url)
+    # Read again: a session on the ticket's other repository may have written while the forge answered.
+    merged = {**_section(_load(path), "prs"), **fresh}
+    _save(path, {"prs": {url: pr for url, pr in merged.items() if url not in dropped}})
 
 
 def _usage_path():
@@ -571,19 +778,24 @@ def main(argv):
     sub.add_parser("clear-last-prompt")
     pr = sub.add_parser("pr")
     pr.add_argument("--cwd", required=True)
-    pr.add_argument("--branch", required=True)
-    pr.add_argument("--workspace", required=True)
+    pr.add_argument("--record", required=True)
+    pr.add_argument("--branch")
+    pr.add_argument("--ticket-dir")
+    show = sub.add_parser("show")
+    show.add_argument("--cwd", required=True)
     sub.add_parser("usage")
     sub.add_parser("hook")
     # A hook is registered as the bare script, so no subcommand means a hook payload on stdin.
     args = parser.parse_args(argv or ["hook"])
 
     if args.command == "report":
-        report_agent(args.cwd, args.context_pct, args.last_prompt)
+        print(json.dumps(report_agent(args.cwd, args.context_pct, args.last_prompt)))
+    elif args.command == "show":
+        print(json.dumps(session_view(args.cwd)))
     elif args.command == "clear-last-prompt":
         report_last_prompt("")
     elif args.command == "pr":
-        poll_pr(args.cwd, args.branch, args.workspace)
+        poll_prs(args.cwd, args.record, args.branch, args.ticket_dir)
     elif args.command == "usage":
         text = usage_text()
         if text:

@@ -255,26 +255,21 @@ def herdr_sidebar():
 
 
 def publish_herdr(sidebar, workspace, data):
+    """(the session's ticket and PRs, the last prompt label), either one empty when unavailable."""
     if sidebar is None:
-        return
+        return {}, None
     ctx = data.get("context_window")
     try:
-        sidebar.report_agent(workspace_dir(workspace), clamp_pct(ctx.get("used_percentage")) if isinstance(ctx, dict) else None)
+        view = sidebar.report_agent(workspace_dir(workspace), clamp_pct(ctx.get("used_percentage")) if isinstance(ctx, dict) else None)
         sidebar.record_usage(data.get("rate_limits"))
-        return sidebar.claude_last_prompt(data.get("session_id"))
+        return view, sidebar.claude_last_prompt(data.get("session_id"))
     except Exception:  # see herdr_sidebar
-        return None
+        return {}, None
 
 
-def ticket_segment(sidebar, workspace, branch):
-    """The ticket this session builds and its PR, so a worktree tab says which one it is."""
-    if sidebar is None:
-        return None
-    try:
-        ticket = sidebar.ticket_text(workspace_dir(workspace), branch)
-        pr = sidebar.cached_pr(workspace_dir(workspace), branch)
-    except Exception:  # see herdr_sidebar
-        return None
+def ticket_segment(view):
+    """The ticket this session builds and all its PRs, so a tab says which one it is."""
+    ticket, pr = view.get("ticket"), view.get("pr")
     if not ticket and not pr:
         return None
     parts = [f"{glyph('ticket')}{BOLD}{ticket}{RESET}" if ticket else None, f"{CYAN}{pr}{RESET}" if pr else None]
@@ -417,12 +412,12 @@ def main():
     publish_context_pct(data.get("session_id"), data.get("context_window"))
     branch = git_branch(workspace_dir(workspace))
     sidebar = herdr_sidebar()
-    last_prompt = publish_herdr(sidebar, workspace, data)
+    view, last_prompt = publish_herdr(sidebar, workspace, data)
 
     rows = (
         (  # live picture: identity, context, usage windows, model
             repo_segment(workspace, branch),
-            ticket_segment(sidebar, workspace, branch),
+            ticket_segment(view),
             context_segment(data.get("context_window")),
             usage_segment(data.get("rate_limits")),
             model_segment(data.get("model")),

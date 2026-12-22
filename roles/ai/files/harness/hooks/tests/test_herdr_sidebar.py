@@ -8,9 +8,9 @@ records every call, which is what each test asserts against.
 
 import importlib.machinery
 import importlib.util
+import itertools
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -35,9 +35,17 @@ FAKE = f"""#!{sys.executable}
 import json, os, sys
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as fh:
     fh.write(json.dumps([os.path.basename(sys.argv[0]), *sys.argv[1:]]) + "\\n")
-reply = os.environ.get("FAKE_GH_REPLY")
-if os.path.basename(sys.argv[0]) == "gh" and reply:
-    print(reply)
+program = os.path.basename(sys.argv[0])
+if program == "gh":
+    # The PRs this forge has, by URL; a branch is asked for by name and matched on its "head".
+    asked = sys.argv[3]
+    prs = json.loads(os.environ.get("FAKE_PRS", "{{}}"))
+    found = prs.get(asked) or next((pr for pr in prs.values() if pr["head"] == asked), None)
+    if found is None:
+        sys.exit("no pull requests found")
+    print(json.dumps(found))
+if program == "herdr" and sys.argv[1:3] == ["tab", "get"]:
+    print(json.dumps({{"result": {{"type": "tab_info", "tab": {{"label": os.environ["FAKE_TAB"]}}}}}}))
 """
 
 
@@ -201,60 +209,230 @@ def test_a_work_worktree_reports_its_private_ticket_and_heading_title(env):
 def test_a_review_round_worktree_without_a_work_root_reports_the_id_alone(env):
     module = load_module()
     worktree = work_worktree(env, "cross-org-t-039-r1")
-    assert module.work_ticket_text(str(worktree / "src")) == "cross-org T-039 R1"
-    assert module.work_ticket_text(str(env["repo"])) == ""
+    assert module.ticket_text(str(worktree / "src"), "") == "cross-org T-039 R1"
+    assert module.ticket_text(str(env["repo"]), "") == ""
 
 
-def test_the_pr_poll_reports_a_summary_with_a_ttl(env):
-    git(env["repo"], "remote", "add", "origin", "https://github.com/acme/app.git")
-    env["env"]["FAKE_GH_REPLY"] = json.dumps({
-        "number": 7, "state": "OPEN", "reviewDecision": "APPROVED",
-        "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "SUCCESS"}],
-    })
-    statusline(env)
+API, WEB = "https://github.com/acme/acme-api", "https://github.com/acme/acme-web"
+
+
+def pr(url, head, state="OPEN", review="", conclusion="SUCCESS", mergeable="MERGEABLE"):
+    checks = [{"status": "COMPLETED", "conclusion": conclusion}] if conclusion else []
+    return {
+        "number": int(url.rsplit("/", 1)[1]), "url": url, "head": head, "state": state,
+        "reviewDecision": review, "statusCheckRollup": checks, "mergeable": mergeable,
+    }
+
+
+def forge(env, *prs):
+    env["env"]["FAKE_PRS"] = json.dumps({found["url"]: found for found in prs})
+
+
+def as_pane(env, pane, **extra):
+    return {**env, "env": {**env["env"], "HERDR_PANE_ID": pane, **extra}}
+
+
+def records(env):
+    return {path: path.stat().st_mtime_ns for path in (env["tmp"] / "cache" / "herdr-sidebar").glob("record-*.json")}
+
+
+def wait_for_record(env, before):
     deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and not any("--ttl-ms" in call for call in calls(env)):
-        time.sleep(0.1)
-    expected = f"{TOKENS['pr']}=#7 {HERDR['prGlyphs']['pass']} {HERDR['prLabels']['APPROVED']}"
-    reported = [call for call in calls(env) if "--ttl-ms" in call]
-    assert reported and expected in reported[0]
-    assert reported[0][reported[0].index("--ttl-ms") + 1] == str(HERDR["prTtlSeconds"] * 1000)
+    while records(env) == before:
+        assert time.monotonic() < deadline, "the poll wrote no record"
+        time.sleep(0.05)
+
+
+def poll(env, cwd):
+    """A turn that starts a poll, waited for until its record lands."""
+    before = records(env)
+    statusline(env, cwd=cwd)
+    wait_for_record(env, before)
+
+
+def forget_polls(env):
+    """The refresh window has passed: the next turn polls, and no reading is recent."""
+    cache = env["tmp"] / "cache" / "herdr-sidebar"
+    for path in cache.glob("prpoll-*.json"):
+        path.unlink()
+    for path in cache.glob("record-*.json"):
+        data = json.loads(path.read_text())
+        for found in data["prs"].values():
+            found["at"] -= HERDR["prRefreshSeconds"]
+        path.write_text(json.dumps(data))
+
+
+def last_token(env, scope, target, name):
+    """The value herdr holds for a token, "" once cleared or never set."""
+    value = ""
+    for call in calls(env):
+        if call[:3] != [scope, "report-metadata", target]:
+            continue
+        for flag, arg in itertools.pairwise(call):
+            if flag == "--token" and arg.startswith(f"{name}="):
+                value = arg.split("=", 1)[1]
+            elif flag == "--clear-token" and arg == name:
+                value = ""
+    return value
+
+
+@pytest.fixture
+def work(env):
+    """A home repo `acme` whose `.work` links to a vault, with two repositories checked out in it."""
+    vault, home = env["tmp"] / "vault" / "acme", env["tmp"] / "acme"
+    vault.mkdir(parents=True)
+    home.mkdir()
+    (home / ".work").symlink_to(vault)
+    env["env"].pop("WORK_ROOT", None)
+    for name, url in (("acme-api", API), ("acme-web", WEB)):
+        git(env["tmp"], "init", "-q", "-b", "main", str(home / name))
+        git(home / name, "commit", "-q", "--allow-empty", "-m", "init")
+        git(home / name, "remote", "add", "origin", f"{url}.git")
+    env["home"], env["vault"] = home, vault
+    return env
+
+
+def ticket(work, number, title, *urls):
+    folder = work["vault"] / "cross-org" / "tickets" / f"T-{number}-slug"
+    folder.mkdir(parents=True, exist_ok=True)
+    listed = "".join(f"\n  - repo: {url}" for url in urls)
+    (folder / "ticket.md").write_text(
+        f"---\nid: T-{number}\nbranch: feature/t{number}\npr:{listed}\nexternal-key:\n---\n\n# T-{number}: {title}\n"
+    )
+
+
+def checkout(work, repo, number):
+    path = work["home"] / repo / ".worktrees" / f"cross-org-t-{number}"
+    git(work["home"] / repo, "worktree", "add", "-q", "-b", f"feature/t{number}", str(path))
+    return path
+
+
+def shown(work, cwd):
+    done = subprocess.run(
+        [sys.executable, str(HOOK), "show", "--cwd", str(cwd)], env=work["env"], check=True, capture_output=True, text=True,
+    )
+    return json.loads(done.stdout)
+
+
+PASS, FAIL = HERDR["prGlyphs"]["pass"], HERDR["prGlyphs"]["fail"]
+
+
+def test_a_branch_without_a_ticket_shows_its_pr_and_polls_once_per_refresh(env):
+    git(env["repo"], "remote", "add", "origin", f"{API}.git")
+    forge(env, pr(f"{API}/pull/7", "main", review="APPROVED"))
+    poll(env, env["repo"])
     out = statusline(env)
+    expected = f"#7 {PASS} {HERDR['prLabels']['APPROVED']}"
+    assert expected in out
+    assert last_token(env, "pane", PANE, TOKENS["pr"]) == expected
+    assert last_token(env, "workspace", WORKSPACE, TOKENS["pr"]) == expected
     time.sleep(0.5)
-    assert len(calls(env, "gh")) == 1, "a second turn inside the refresh window must not poll again"
-    assert f"#7 {HERDR['prGlyphs']['pass']}" in out, "the status line shows the polled PR without polling"
+    assert len(calls(env, "gh")) == 1, "a turn inside the refresh window must not poll again"
 
 
-def wait_for_polls(env, count):
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and sum("--ttl-ms" in call for call in calls(env)) < count:
-        time.sleep(0.1)
-    assert sum("--ttl-ms" in call for call in calls(env)) == count
+def test_every_refresh_timer_uses_the_shared_interval():
+    seconds = HERDR["sessionRefreshSeconds"]
+    settings = json.loads((HARNESS / "adapters" / "claude" / "settings.json").read_text())
+    mod = (HARNESS / "adapters" / "claude" / "mods" / "cc-pr" / "hooks" / "register.js").read_text()
+    assert settings["statusLine"]["refreshInterval"] == seconds
+    assert f"REFRESH_MS = {seconds} * 1000" in mod
 
 
-def test_each_repository_and_branch_keeps_its_own_pr_in_one_workspace(env):
-    """Panes of one workspace on other branches, or other repos on the same branch, never trade PRs."""
-    def reply(number):
-        env["env"]["FAKE_GH_REPLY"] = json.dumps({"number": number, "state": "OPEN", "reviewDecision": "", "statusCheckRollup": []})
+def test_the_workspace_pr_expires_unless_it_is_sent_again(env):
+    git(env["repo"], "remote", "add", "origin", f"{API}.git")
+    forge(env, pr(f"{API}/pull/7", "main"))
+    poll(env, env["repo"])
+    statusline(env)
+    statusline(env)
+    sent = [call for call in calls(env) if "--ttl-ms" in call]
+    assert [call[-1] for call in sent] == [str(HERDR["prTtlSeconds"] * 1000)]
+    state = env["tmp"] / "cache" / "herdr-sidebar" / f"workspace-pr-{WORKSPACE}.json"
+    data = json.loads(state.read_text())
+    state.write_text(json.dumps({**data, "at": data["at"] - HERDR["prTtlSeconds"] / 2 - 1}))
+    statusline(env)
+    assert len([call for call in calls(env) if "--ttl-ms" in call]) == 2
 
-    api, worktree, web = env["repo"], env["tmp"] / "api-wt", env["tmp"] / "web"
-    git(api, "remote", "add", "origin", "https://github.com/acme/api.git")
-    git(api, "switch", "-q", "-c", "feature/bounce")
-    git(api, "worktree", "add", "-q", "-b", "fix/headers", str(worktree))
-    git(env["tmp"], "init", "-q", "-b", "feature/bounce", str(web))
-    git(web, "commit", "-q", "--allow-empty", "-m", "init")
-    git(web, "remote", "add", "origin", "https://github.com/acme/web.git")
-    for polls, (cwd, number) in enumerate([(api, 7), (worktree, 8), (web, 9)], start=1):
-        reply(number)
-        statusline(env, cwd=cwd)
-        wait_for_polls(env, polls)
-    shown = {cwd: statusline(env, cwd=cwd) for cwd in (api, worktree, web)}
-    time.sleep(0.5)
-    assert len(calls(env, "gh")) == 3, "a pane on another branch must not restart this branch's poll"
-    for cwd, number in [(api, 7), (worktree, 8), (web, 9)]:
-        assert re.findall(r"#(\d+)", shown[cwd]) == [str(number)], cwd
-    workspace_pr = [call for call in calls(env) if "--ttl-ms" in call][-1]
-    assert f"{TOKENS['pr']}={HERDR['prSeparator'].join(['#7', '#8', '#9'])}" in workspace_pr, "the sidebar shows every pane's PR"
+
+def test_each_tab_shows_every_pr_of_its_own_ticket(work):
+    """Two tickets in one workspace, one of them across two repositories."""
+    forge(work, pr(f"{API}/pull/31", "feature/t013"), pr(f"{WEB}/pull/28", "feature/t013"), pr(f"{API}/pull/37", "feature/t129", conclusion="FAILURE"))
+    ticket(work, "013", "Draft order", f"{API}/pull/31", f"{WEB}/pull/28")
+    ticket(work, "129", "Test seed", f"{API}/pull/37")
+    first, second = as_pane(work, "w1:p1"), as_pane(work, "w1:p2")
+    draft, seed = checkout(work, "acme-api", "013"), checkout(work, "acme-api", "129")
+    poll(first, draft)
+    poll(second, seed)
+    out = statusline(first, cwd=draft)
+    statusline(second, cwd=seed)
+    both = f"api#31 {PASS}{HERDR['prSeparator']}web#28 {PASS}"
+    assert "cross-org T-013 Draft order" in out, "the title is found through .work, without WORK_ROOT"
+    assert both in out
+    assert last_token(work, "pane", "w1:p1", TOKENS["pr"]) == both
+    assert last_token(work, "pane", "w1:p1", TOKENS["ticket"]) == "T-013"
+    assert last_token(work, "pane", "w1:p2", TOKENS["pr"]) == f"api#37 {FAIL}"
+    assert last_token(work, "workspace", WORKSPACE, TOKENS["pr"]) == f"3 {HERDR['prPlural']} {FAIL}"
+    assert last_token(work, "workspace", WORKSPACE, TOKENS["ticket"]) == "", "two tickets have no single name"
+
+
+def test_a_pr_another_harness_opened_reaches_an_idle_session_on_the_ticket(work):
+    """Claude sits on the ticket's web half while pi delivers its api half."""
+    ticket(work, "013", "Draft order")
+    api, web = checkout(work, "acme-api", "013"), checkout(work, "acme-web", "013")
+    forge(work)
+    poll(work, web)
+    assert "#31" not in statusline(work, cwd=web)
+    forge(work, pr(f"{API}/pull/31", "feature/t013"))
+    before = records(work)
+    pi = as_pane(work, "w1:p9")
+    subprocess.run([sys.executable, str(HOOK), "report", "--cwd", str(api)], env=pi["env"], check=True, capture_output=True)
+    wait_for_record(work, before)
+    assert f"api#31 {PASS}" in statusline(work, cwd=web)
+
+
+def test_a_session_in_the_home_repo_is_linked_by_its_tab_name(work):
+    ticket(work, "129", "Test seed", f"{API}/pull/37")
+    forge(work, pr(f"{API}/pull/37", "feature/t129"))
+    tab = as_pane(work, "w1:p3", HERDR_TAB_ID="w1:t3", FAKE_TAB="T-129")
+    poll(tab, work["home"])
+    out = statusline(tab, cwd=work["home"])
+    assert "cross-org T-129 Test seed" in out and f"api#37 {PASS}" in out
+    other = as_pane(work, "w1:p4", HERDR_TAB_ID="w1:t4", FAKE_TAB="cross-org work")
+    assert "T-129" not in statusline(other, cwd=work["home"])
+
+
+def test_a_tab_name_two_works_share_links_neither(work):
+    ticket(work, "129", "Test seed")
+    (work["vault"] / "other" / "tickets" / "T-129-else").mkdir(parents=True)
+    tab = as_pane(work, "w1:p3", HERDR_TAB_ID="w1:t3", FAKE_TAB="T-129")
+    assert "T-129" not in statusline(tab, cwd=work["home"])
+
+
+def test_the_action_names_only_prs_that_wait_on_their_author(work):
+    ticket(work, "013", "Draft order", f"{API}/pull/31", f"{WEB}/pull/28")
+    api = checkout(work, "acme-api", "013")
+    needs = HERDR["prNeeds"]
+    forge(work, pr(f"{API}/pull/31", "feature/t013", conclusion="FAILURE", mergeable="CONFLICTING"), pr(f"{WEB}/pull/28", "x"))
+    poll(work, api)
+    assert shown(work, api)["action"] == f"api#31 {needs['fail']}, {needs['conflict']}"
+    forge(work, pr(f"{API}/pull/31", "feature/t013", state="MERGED", conclusion="FAILURE"), pr(f"{WEB}/pull/28", "x"))
+    forget_polls(work)
+    poll(work, api)
+    assert shown(work, api)["action"] == "", "a merged PR waits on nobody"
+
+
+def test_a_forge_that_does_not_answer_keeps_the_last_reading(work, monkeypatch):
+    for name, value in work["env"].items():
+        monkeypatch.setenv(name, value)
+    module = load_module()
+    ticket(work, "013", "Draft order", f"{API}/pull/31")
+    api = checkout(work, "acme-api", "013")
+    folder = str(work["vault"] / "cross-org" / "tickets" / "T-013-slug")
+    monkeypatch.setenv("FAKE_PRS", json.dumps({f"{API}/pull/31": pr(f"{API}/pull/31", "feature/t013")}))
+    module.poll_prs(str(api), "r", "feature/t013", folder)
+    forget_polls(work)
+    monkeypatch.setenv("FAKE_PRS", "not json")
+    module.poll_prs(str(api), "r", "feature/t013", folder)
+    assert [found["ref"] for found in module._live_prs("r")] == ["#31"]
 
 
 def test_claude_last_prompt_follows_the_session_and_not_the_turn_end(env):
@@ -321,23 +499,25 @@ def test_usage_shows_live_windows_and_drops_a_reset_one(env, monkeypatch):
     assert module.usage_text(now + 601) == ""
 
 
-@pytest.mark.parametrize(("data", "expected"), [
-    ({"number": 3, "state": "OPEN", "reviewDecision": "CHANGES_REQUESTED",
-      "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "SUCCESS"}, {"state": "FAILURE"}]},
+@pytest.mark.parametrize(("state", "review", "checks", "expected"), [
+    ("OPEN", "CHANGES_REQUESTED", [{"status": "COMPLETED", "conclusion": "SUCCESS"}, {"state": "FAILURE"}],
      ["#3", "fail", "CHANGES_REQUESTED"]),
-    ({"number": 4, "state": "OPEN", "reviewDecision": "REVIEW_REQUIRED",
-      "statusCheckRollup": [{"status": "IN_PROGRESS", "conclusion": ""}]},
-     ["#4", "pending", "REVIEW_REQUIRED"]),
-    ({"number": 5, "state": "MERGED", "statusCheckRollup": []}, ["#5", "MERGED"]),
-    ({"number": 6, "state": "OPEN", "reviewDecision": "", "statusCheckRollup": []}, ["#6"]),
+    ("OPEN", "REVIEW_REQUIRED", [{"status": "IN_PROGRESS", "conclusion": ""}], ["#3", "pending", "REVIEW_REQUIRED"]),
+    ("MERGED", None, [], ["#3", "MERGED"]),
+    ("OPEN", "", [], ["#3"]),
 ])
-def test_github_summaries(data, expected):
+def test_github_summaries(state, review, checks, expected):
     words = {**HERDR["prGlyphs"], **HERDR["prLabels"]}
-    assert load_module().summarize_github(data) == " ".join(words.get(part, part) for part in expected)
+    data = {**pr(f"{API}/pull/3", "main", state=state, review=review), "statusCheckRollup": checks}
+    assert load_module().pr_from_github(data)["text"] == " ".join(words.get(part, part) for part in expected)
 
 
 def test_gitlab_summaries():
     module = load_module()
-    running = {"iid": 9, "state": "opened", "head_pipeline": {"status": "running"}, "detailed_merge_status": "not_approved"}
-    assert module.summarize_gitlab(running) == f"!9 {HERDR['prGlyphs']['pending']} {HERDR['prLabels']['REVIEW_REQUIRED']}"
-    assert module.summarize_gitlab({"iid": 2, "state": "merged"}) == f"!2 {HERDR['prLabels']['MERGED']}"
+    url = "https://gitlab.com/group/sub/acme-api/-/merge_requests"
+    running = {"iid": 9, "web_url": f"{url}/9", "state": "opened", "head_pipeline": {"status": "running"}, "detailed_merge_status": "not_approved"}
+    found = module.pr_from_gitlab(running)
+    assert found["text"] == f"!9 {HERDR['prGlyphs']['pending']} {HERDR['prLabels']['REVIEW_REQUIRED']}"
+    assert (found["repo"], found["number"]) == ("acme-api", 9)
+    merged = module.pr_from_gitlab({"iid": 2, "web_url": f"{url}/2", "state": "merged"})
+    assert merged["text"] == f"!2 {HERDR['prLabels']['MERGED']}"
