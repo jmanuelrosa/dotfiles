@@ -107,6 +107,12 @@ The sidebar's `$branch`, `$ctx`, `$handoff`, `$last_prompt`, `$ticket` and `$pr`
 Its token names, refresh intervals and PR glyphs live in the harness `statusline.json`; the colours stay here, so a renamed token or glyph has to change in both.
 s-task records each issue title as the branch description, which is where `$ticket` reads it from.
 
+PRs are shown per ticket, on the agent row of the tab that works on it, because one workspace often holds several tickets.
+The workspace row shows a lone ticket's PRs in full and only a count and the worst state (`3 PRs ✗`) once there are several.
+For a `lets-work` ticket the PRs are the ones its `ticket.md` lists, in every repository, plus the PR of the worktree's own branch until a skill records it.
+A session in the ticket's worktree is linked by its folder.
+One that builds from the home repo is linked by its tab name, so name the tab `T-129` (`Ctrl+Space`, then `Shift+t`); a number that two open works share links neither.
+
 ## Ovis
 
 Runs [Ovis](https://github.com/devswha/ovis) as a herdr plugin and publishes it at `herdr.jmanuelrosa.dev` through a Cloudflare Tunnel behind Cloudflare Access, so the herdr sessions on this Mac can be driven from a phone.

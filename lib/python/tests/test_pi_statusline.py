@@ -57,6 +57,9 @@ DRIVEN = (
     "toolchainSegment",
     "detectPackageManager",
     "statusSegment",
+    "parseView",
+    "ticketSegments",
+    "DotfilesFooter",
     "fit",
     "formatTokens",
 )
@@ -772,3 +775,44 @@ def test_the_provider_is_always_named(runner):
     process.stdout.write(JSON.stringify(modelSegment(ctx, theme)));
     """
     assert "(cursor)" in run_in_node(runner, body)
+
+
+def ticket_row(runner, width):
+    body = f"""
+const theme = {{ fg: (_, text) => text, bold: (text) => text }};
+const view = parseView('{{"ticket":"cross-org T-013 Draft order","pr":"api#31 ok","action":""}}');
+process.stdout.write(JSON.stringify(fit(ticketSegments(view, theme), {width}, theme)));
+"""
+    return run_in_node(runner, body)
+
+
+def test_a_narrow_footer_drops_the_ticket_title_before_its_prs(runner):
+    wide = ticket_row(runner, 80)
+    assert "Draft order" in wide and "api#31 ok" in wide
+    assert ticket_row(runner, 20) == "api#31 ok"
+
+
+def test_the_band_follows_the_reported_action_and_an_unreadable_report_changes_nothing(runner):
+    body = """
+process.env.HERDR_ENV = "1";
+const shown = [];
+const failing = '{"ticket":"","pr":"#7","action":"#7 checks failed"}';
+const replies = [failing, "", failing, '{"ticket":"","pr":"#7","action":""}'];
+const pi = { exec: async () => ({ stdout: replies.shift() ?? "", code: 0 }) };
+const theme = { fg: (_, text) => text, bold: (text) => text };
+const ctx = {
+  ui: { setWidget: (key, lines) => shown.push(lines ?? null) },
+  sessionManager: { getCwd: () => "/", getBranch: () => [], getEntries: () => [], getSessionName: () => undefined },
+  getContextUsage: () => undefined,
+};
+const data = { getGitBranch: () => "main", onBranchChange: () => () => {}, getExtensionStatuses: () => new Map() };
+const footer = new DotfilesFooter(pi, ctx, { requestRender() {} }, theme, data);
+for (let turn = 0; turn < 4; turn += 1) {
+  footer.reported = undefined;
+  footer.publishSidebar("");
+  await footer.publishing;
+}
+footer.dispose();
+process.stdout.write(JSON.stringify(shown));
+"""
+    assert run_in_node(runner, body) == [["pr  #7 checks failed"], None]

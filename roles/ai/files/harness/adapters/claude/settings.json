@@ -643,7 +643,8 @@
   "statusLine": {
     "type": "command",
     "command": "~/.claude/statusline.sh",
-    "padding": 0
+    "padding": 0,
+    "refreshInterval": 30
   },
   "extraKnownMarketplaces": {
     "dotfiles": {
@@ -655,6 +656,7 @@
   },
   "enabledPlugins": {
     "cc-anchor@dotfiles": true,
+    "cc-pr@dotfiles": true,
     "cc-proof@dotfiles": true,
     "cc-steps@dotfiles": true,
     "frontend-design@claude-plugins-official": true,
