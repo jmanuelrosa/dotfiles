@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { registerProof } from "./proof.ts";
 
 const SKILLS = {
   commit: "Stage changes and create approved conventional commits",
@@ -24,10 +25,14 @@ function invokeSkill(pi: ExtensionAPI, name: SkillName, args: string, ctx: Exten
 }
 
 export default function registerSkillAliases(pi: ExtensionAPI): void {
+  const confirmShip = registerProof(pi);
   for (const [name, description] of Object.entries(SKILLS) as [SkillName, string][]) {
     pi.registerCommand(name, {
       description,
-      handler: async (args, ctx) => invokeSkill(pi, name, args, ctx),
+      handler: async (args, ctx) => {
+        if ((name === "pr" || name === "deliver") && !(await confirmShip(ctx))) return;
+        invokeSkill(pi, name, args, ctx);
+      },
     });
   }
 }

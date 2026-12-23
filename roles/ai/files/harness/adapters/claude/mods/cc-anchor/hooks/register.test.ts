@@ -5,7 +5,7 @@ const CWD = '/work/app'
 const BRANCH = 'fix/PROJ-12-login-loop'
 
 // The engine stand-ins every test needs: one session on a ticket branch, with a store and a clock.
-function stubSession(on, { branch = BRANCH } = {}) {
+function stubSession(on, { branch = BRANCH, rows } = {}) {
   const session = { id: SESSION }
   mock.store(on)
   const clock = mock.clock(on)
@@ -13,7 +13,12 @@ function stubSession(on, { branch = BRANCH } = {}) {
   on('session.id', () => ({ value: session.id }))
   on('session.cwd', () => ({ value: CWD }))
   on('session.root', () => ({ value: CWD }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: branch + '\n', stderr: '' } }))
+  const calls = []
+  on('process.run', (_$, e) => {
+    calls.push(e)
+    if (e.argv.includes('list')) return { value: { exitCode: rows ? 0 : 127, stdout: JSON.stringify(rows ?? []), stderr: '' } }
+    return { value: { exitCode: 0, stdout: branch + '\n', stderr: '' } }
+  })
   on('command.register', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
@@ -25,7 +30,7 @@ function stubSession(on, { branch = BRANCH } = {}) {
   on('session.state', ($, e) => ({ status: e.status }))
   on('prompt.submit', ($, e) => ({ text: e.text }))
   on('session.end', ($, e) => ({ sessionId: e.sessionId }))
-  return { clock, notified, session }
+  return { clock, notified, session, calls }
 }
 
 // The band's text, in drawing order.
@@ -124,6 +129,26 @@ test('the board lists open sessions, the one that needs you first', async ($, on
   expect(shown.filter((text) => text === 'working')).toHaveLength(1)
   expect(shown.join(' ')).not.toContain('s3')
   expect(shown.filter((text) => /\(this\)/.test(text))).toHaveLength(0)
+})
+
+test('the live row follows note changes and is removed on exit', async ($, on) => {
+  const { calls } = stubSession(on)
+  await start($)
+  await $.command.run({ command: 'next', args: 'write the regression test' })
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: SESSION, resume: { id: SESSION } })
+  const writes = calls.filter((call) => call.argv.includes('publish'))
+  expect(writes.length).toBe(2)
+  expect(writes[1].argv).not.toContain('write the regression test')
+  expect(JSON.stringify(writes[1])).toContain('write the regression test')
+  expect(calls.at(-1).argv.slice(-3)).toEqual(['remove', 'claude', writes[1].argv.at(-1)])
+})
+
+test('the board includes a Pi session from the shared registry', async ($, on) => {
+  stubSession(on, { rows: [{ id: 'pi-live', harness: 'pi', status: 'busy', project: 'dotfiles', goal: 'Port the mod', next: 'Write the test' }] })
+  await start($)
+  const shown = await board($)
+  expect(shown).toContain('  Port the mod  →  next: Write the test')
+  expect(shown.join(' ')).toContain('[Pi]')
 })
 
 test('/clear carries the anchor over to the session that follows', async ($, on) => {

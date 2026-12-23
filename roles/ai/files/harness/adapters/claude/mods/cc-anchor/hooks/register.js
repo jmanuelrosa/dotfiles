@@ -10,6 +10,8 @@ const NOTIFY_AFTER_BUSY_MS = 30 * 1000
 const REMIND_AFTER_MS = 3 * 60 * 1000
 // Other sessions write the store without a redraw here, so the open board polls.
 const BOARD_REFRESH_MS = 5 * 1000
+const HEARTBEAT_MS = 30 * 1000
+const BOARD_BRIDGE = 'exec "$HOME/.claude/hooks/anchor-board.sh" "$@"'
 const STATUS_LABEL = { waiting: 'needs you', busy: 'working', idle: 'idle' }
 // Magenta means "waiting on you" in every mod, so it never shares a colour with a warning.
 const STATUS_COLOR = { waiting: 'magenta', busy: 'cyan', idle: undefined }
@@ -19,11 +21,39 @@ let busySince
 let carried
 let boardTimer
 let reminder
+let presence
+
+function boardBridge($, args, row) {
+  return $.process.run(['sh', '-c', BOARD_BRIDGE, 'sh', ...args], {
+    timeoutMs: 1000,
+    ...(row ? { stdin: JSON.stringify(row) } : {}),
+  })
+}
+
+function publish($, entry) {
+  const open = presence
+  if (!open || open.sessionId !== entry?.id) return
+  const { project, branch, ticket, goal, next, status, updatedAt } = entry
+  open.pending = open.pending.then(() => boardBridge($, ['publish', 'claude', open.id], {
+    project, branch, ticket, goal, next, status, activityAt: updatedAt,
+  })).catch(() => undefined)
+  return open.pending
+}
+
+async function closePresence($) {
+  const open = presence
+  if (!open) return
+  presence = undefined
+  open.timer.cancel()
+  await open.pending
+  await boardBridge($, ['remove', 'claude', open.id]).catch(() => undefined)
+}
 
 async function save($, entry) {
   const saved = { ...entry, updatedAt: await $.clock.now() }
   await $.store.set(KEY + entry.id, saved)
   $.ui.invalidate('ui.render')
+  await publish($, saved)
   return saved
 }
 
@@ -86,7 +116,20 @@ export function register(on) {
       .register({ name: 'board', description: 'Show every open session and which ones need you', immediate: true })
       .catch(unregistered($, 'board'))
     await prune($).catch(() => undefined)
-    await track($).catch(() => undefined)
+    await closePresence($)
+    const entry = await track($).catch(() => undefined)
+    if (entry && e.surface === 'terminal' && e.isInteractive) {
+      presence = {
+        id: Math.random().toString(36).slice(2),
+        sessionId: entry.id,
+        pending: Promise.resolve(),
+        timer: $.clock.every(HEARTBEAT_MS, async () => {
+          const live = await $.store.get(KEY + entry.id)
+          if (live && live.endedAt === undefined) await publish($, live)
+        }),
+      }
+      await publish($, entry)
+    }
     return next(e)
   })
 
@@ -129,6 +172,7 @@ export function register(on) {
   })
 
   on('session.end', async ($, e, next) => {
+    if (presence?.sessionId === e.sessionId) await closePresence($)
     try {
       const entry = await $.store.get(KEY + e.sessionId)
       if (entry) {
@@ -201,16 +245,21 @@ export function register(on) {
     const { Box, Text } = $.ui.resolve(e)
     const self = await $.session.id()
     const now = await $.clock.now()
-    const keys = (await $.store.keys()).filter((key) => key.startsWith(KEY))
-    const entries = (await Promise.all(keys.map((key) => $.store.get(key))))
-      .filter((entry) => entry && entry.endedAt === undefined)
-      .sort(byAttention)
+    const result = await boardBridge($, ['list']).catch(() => undefined)
+    let entries
+    if (result?.exitCode === 0) entries = JSON.parse(result.stdout)
+    else {
+      const keys = (await $.store.keys()).filter((key) => key.startsWith(KEY))
+      entries = (await Promise.all(keys.map((key) => $.store.get(key))))
+        .filter((entry) => entry && entry.endedAt === undefined)
+    }
+    entries.sort(byAttention)
     if (entries.length === 0) return Text({ dimColor: true, children: ['No open sessions recorded yet.'] })
     return Box({
       flexDirection: 'column',
       children: entries.map((entry) =>
         Box({
-          key: entry.id,
+          key: (entry.harness ?? 'claude') + ':' + entry.id,
           flexDirection: 'column',
           children: [
             Box({
@@ -219,7 +268,7 @@ export function register(on) {
               children: [
                 Text({ bold: true, color: STATUS_COLOR[entry.status], dimColor: entry.status === 'idle', children: [STATUS_LABEL[entry.status] ?? entry.status] }),
                 Text({ bold: true, children: [entry.ticket ?? entry.project] }),
-                Text({ dimColor: true, wrap: 'truncate-end', children: [[entry.project, entry.branch].filter(Boolean).join(' @ ') + (entry.id === self ? ' (this)' : '') + ' · ' + ago(now - (entry.updatedAt ?? now))] }),
+                Text({ dimColor: true, wrap: 'truncate-end', children: [(entry.harness === 'pi' ? '[Pi] ' : '[Claude] ') + [entry.project, entry.branch].filter(Boolean).join(' @ ') + ((entry.harness === 'claude' && entry.id === presence?.id) || (!entry.harness && entry.id === self) ? ' (this)' : '') + ' · ' + ago(now - (entry.updatedAt ?? now))] }),
               ],
             }),
             Text({ wrap: 'truncate-end', children: ['  ' + (entry.goal ?? '(no goal)') + (entry.next ? '  →  next: ' + entry.next : '')] }),
