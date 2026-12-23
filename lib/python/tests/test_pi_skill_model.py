@@ -22,7 +22,7 @@ EXTENSION = PI_EXTENSIONS / "skill-model" / "index.ts"
 PI_PACKAGE = "@earendil-works/pi-coding-agent"
 
 CATALOGUE = [
-    "openai-codex/gpt-6.2-astra",
+    "openai-codex/gpt-6.3-astra",
     "openai-codex/gpt-6.2-sol",
     "openai-codex/gpt-6-sol",
     "openai-codex/gpt-6-luna",
