@@ -202,11 +202,13 @@ const SKILL_WINDOW_USER_MESSAGES = 30;
 const GATED_SKILLS = ["commit", "pr", "deliver"] as const;
 
 interface HookPayload {
-  tool_name: string;
+  tool_name: "Bash" | "Write" | "Edit" | "Agent";
   tool_input: Record<string, unknown>;
   cwd: string;
   transcript_path?: string;
 }
+
+export type GuardrailsPolicyDenial = { category: "guardrails"; tool: HookPayload["tool_name"] };
 
 // Claude's UserPromptSubmit fields that a prompt hook reads.
 interface PromptPayload {
@@ -227,6 +229,7 @@ interface SessionPayload {
 
 interface HookVerdict {
   blocked: boolean;
+  policyDenied?: boolean;
   message: string;
   // Only cloud-readonly-gate and cli-egress-gate write anything here: their middle
   // tier is an `ask` decision on stdout with exit 0, which `blocked` alone cannot represent.
@@ -298,13 +301,14 @@ async function runHook(
   if (code !== 0) {
     return {
       blocked: true,
+      policyDenied: code === 2,
       message: code === 2 ? stderr.trim() : `Guardrails hook ${name} failed: ${stderr.trim() || `exit ${code ?? "signal"}`}`,
     };
   }
   const output = stdout.trim() ? JSON.parse(stdout)?.hookSpecificOutput : undefined;
   const decision = output?.permissionDecision;
   if (decision === "deny") {
-    return { blocked: true, message: String(output.permissionDecisionReason || `Denied by ${name}.`) };
+    return { blocked: true, policyDenied: true, message: String(output.permissionDecisionReason || `Denied by ${name}.`) };
   }
   if (decision !== undefined && decision !== "allow" && decision !== "ask") {
     throw new Error(`Invalid permission decision from ${name}`);
@@ -561,7 +565,9 @@ function payloadFor(event: ToolCallEvent, ctx: ExtensionContext): HookPayload | 
   return undefined;
 }
 
-async function runGate(entry: HookEntry, payload: HookPayload, ctx: ExtensionContext): Promise<ToolCallEventResult | undefined> {
+async function runGate(
+  entry: HookEntry, payload: HookPayload, ctx: ExtensionContext, pi?: ExtensionAPI,
+): Promise<ToolCallEventResult | undefined> {
   const transcript = entry.id === TRANSCRIPT_GATE ? await writeTranscript(ctx) : undefined;
   let verdict: HookVerdict;
   try {
@@ -569,7 +575,17 @@ async function runGate(entry: HookEntry, payload: HookPayload, ctx: ExtensionCon
   } finally {
     if (transcript) await unlink(transcript).catch(() => {});
   }
-  if (verdict.blocked) return blockResult(verdict);
+  if (verdict.blocked) {
+    if (verdict.policyDenied) {
+      try {
+        const report: GuardrailsPolicyDenial = { category: "guardrails", tool: payload.tool_name };
+        pi?.events.emit("guardrails:policy-deny", report);
+      } catch {
+        // Reporting must not replace the original block or its reason.
+      }
+    }
+    return blockResult(verdict);
+  }
 
   const asked = askedForPermission(verdict);
   if (!asked) return undefined;
@@ -584,7 +600,9 @@ async function runGate(entry: HookEntry, payload: HookPayload, ctx: ExtensionCon
   return approved ? undefined : { block: true, reason: `${asked}\n\nDeclined at the confirmation prompt.` };
 }
 
-async function guard(event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallEventResult | undefined> {
+async function guard(
+  event: ToolCallEvent, ctx: ExtensionContext, pi?: ExtensionAPI,
+): Promise<ToolCallEventResult | undefined> {
   const payload = payloadFor(event, ctx);
   if (!payload) return undefined;
   if (configurationError) return { block: true, reason: configurationError };
@@ -595,7 +613,7 @@ async function guard(event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolC
   // that was never allowed cannot also spend a project's full lint budget proving itself clean.
   for (const entry of entries) {
     if (entry.kind !== "gate") continue;
-    const refusal = await runGate(entry, payload, ctx);
+    const refusal = await runGate(entry, payload, ctx, pi);
     if (refusal) return refusal;
   }
 
@@ -700,7 +718,7 @@ function teammateNote(cwd: string, requested: string): string {
 
 async function teammateGuard(pi: ExtensionAPI, event: ToolCallEvent, ctx: ExtensionContext): Promise<ToolCallEventResult | undefined> {
   const mode = teammateMode(pi, ctx);
-  if (mode === "off") return guard(event, ctx);
+  if (mode === "off") return guard(event, ctx, pi);
   if (mode === "unavailable") return { block: true, reason: "teammate session unavailable; the write fence cannot be verified." };
   const tool = pi.getAllTools().find(({ name }) => name === event.toolName);
   if (event.parentToolCallId || tool?.sourceInfo.source !== "builtin" || tool.sourceInfo.path !== `builtin:${event.toolName}`) {
@@ -716,7 +734,7 @@ async function teammateGuard(pi: ExtensionAPI, event: ToolCallEvent, ctx: Extens
   const target = teammateNote(ctx.cwd, event.input.path);
   // Pin the exact path passed to Pi's file tool rather than checking one spelling and writing another.
   event.input.path = target;
-  const refusal = await guard(event, ctx);
+  const refusal = await guard(event, ctx, pi);
   if (refusal) return refusal;
   const preview = JSON.stringify(event.input, null, 2);
   if (!ctx.hasUI || await ctx.ui.confirm(`Allow teammate to ${event.toolName} this note?`, preview, { signal: ctx.signal }) !== true) {

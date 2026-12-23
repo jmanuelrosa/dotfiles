@@ -30,10 +30,12 @@ BREW_PACKAGES:
 # Directories symlinked into Pi's global extension root. Every entry contains the
 # auto-discovered index.ts and a README.
 PI_EXTENSIONS:
+  - cc-anchor
   - cc-batch
   - cc-loop
   - cc-session-title
   - cc-skill-overrides
+  - cc-steps
   - context-continuity
   - cursor-model-policy
   - guardrails
