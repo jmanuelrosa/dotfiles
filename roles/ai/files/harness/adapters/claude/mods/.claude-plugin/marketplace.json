@@ -13,7 +13,7 @@
     {
       "name": "cc-pr",
       "source": "./cc-pr",
-      "description": "Shows above the prompt when a PR of this session's ticket waits on you: failed checks, requested changes or conflicts"
+      "description": "Shows above the prompt when a PR of this session's ticket waits on you, and lists every PR of the ticket with its CI, review and merge state in a /prs pane"
     },
     {
       "name": "cc-proof",

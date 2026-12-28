@@ -9,7 +9,7 @@ behind those tokens, reached five ways:
 
     statusline.sh imports it      each Claude turn and on a timer: branch, context, ticket, PRs, usage
     herdr-sidebar.sh report       pi's footer, on a change and on a timer; prints the session's view
-    herdr-sidebar.sh show         the same view and nothing reported, for the cc-pr mod
+    herdr-sidebar.sh show         the same view and nothing reported, plus a row per PR, for the cc-pr mod
     herdr-sidebar.sh [hook]       Claude's prompt, session lifecycle and blocked-state hooks
     herdr-sidebar.sh pr / usage   the detached PR poll, and herdr's tab bar command
 
@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import time
+from urllib.parse import quote
 
 
 def _vocabulary():
@@ -56,6 +57,9 @@ TOKENS = _section(HERDR, "tokens")
 PR_GLYPHS = _section(HERDR, "prGlyphs")
 PR_LABELS = _section(HERDR, "prLabels")
 PR_NEEDS = _section(HERDR, "prNeeds")
+PR_REVIEWS = _section(HERDR, "prReviews")
+PR_MERGE = _section(HERDR, "prMerge")
+PR_STEPS = _section(HERDR, "prSteps")
 WAITING = _section(HERDR, "waiting")
 LABELS = _section(VOCAB, "labels")
 
@@ -75,6 +79,19 @@ FAILED_CHECKS = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION
 PENDING_CHECKS = frozenset({"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"})
 PENDING_PIPELINES = frozenset({"created", "pending", "running", "preparing", "scheduled", "waiting_for_resource"})
 FAILED_PIPELINES = frozenset({"failed", "canceled"})
+MERGEABLE = frozenset({"CLEAN", "UNSTABLE", "HAS_HOOKS"})
+GITLAB_MERGE = {
+    "mergeable": "CLEAN", "need_rebase": "BEHIND", "conflict": "DIRTY",
+    "checking": "UNKNOWN", "unchecked": "UNKNOWN", "preparing": "UNKNOWN", "approvals_syncing": "UNKNOWN",
+}
+# What `gh pr view` cannot answer: the review threads, and the open PR this one is stacked on.
+GITHUB_DETAILS = """query($id: ID!, $base: String!) { node(id: $id) { ... on PullRequest {
+  reviewThreads(first: 100) { nodes { isResolved } }
+  repository { pullRequests(headRefName: $base, states: OPEN, first: 1) { nodes { number } } } } } }"""
+ROUND_DIR = re.compile(r"^R(\d+)$")
+ROUND_STATUS = re.compile(r"^status:\s*(\S+)", re.MULTILINE)
+# The order the PR pane lists its rows in, by who has to move next.
+STEP_OWNERS = ("you", "ready", "others", "done")
 GITLAB_REVIEW = {"not_approved": "REVIEW_REQUIRED", "requested_changes": "CHANGES_REQUESTED"}
 
 
@@ -306,10 +323,12 @@ def work_ticket_text(work):
 
 def _ticket_parts(work):
     """(frontmatter, body) of the ticket's ticket.md, both "" when it cannot be read."""
-    if not work or not work["dir"]:
-        return "", ""
+    return _frontmatter(os.path.join(work["dir"], "ticket.md")) if work and work["dir"] else ("", "")
+
+
+def _frontmatter(path):
     try:
-        with open(os.path.join(work["dir"], "ticket.md"), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             text = fh.read()
     except (OSError, UnicodeDecodeError):
         return "", ""
@@ -320,9 +339,13 @@ def _ticket_parts(work):
 
 
 def _listed_prs(work):
-    """The PR URLs in the `pr` field of the ticket, inline or one per repository below it."""
+    return _pr_field(_ticket_parts(work)[0])
+
+
+def _pr_field(front):
+    """The PR URLs in the `pr` field of a frontmatter, inline or one per repository below it."""
     urls, inside = [], False
-    for line in _ticket_parts(work)[0].splitlines():
+    for line in front.splitlines():
         if line[:1] not in ("", " ", "\t", "-"):
             inside = line.startswith("pr:")
         if inside:
@@ -376,9 +399,74 @@ def report_agent(cwd, context_pct=None, last_prompt=None):
 
 
 def session_view(cwd):
-    """`ticket`, `pr` and `action` for a session in cwd, read from the records and never polled."""
+    """The view for a session in cwd and a row per PR, read from the records and never polled."""
     facts = repo_facts(cwd)
-    return _session(_inside(), cwd, facts[0] if facts else "")["view"]
+    found = _session(_inside(), cwd, facts[0] if facts else "")
+    rounds = _review_rounds(found["work"])
+    rows = [_pr_row(pr, rounds.get(pr["url"])) for pr in _live_prs(found["record"])]
+    return {**found["view"], "prs": sorted(rows, key=lambda row: STEP_OWNERS.index(row["owner"]))}
+
+
+def _review_rounds(work):
+    """The latest local review round of each PR of a work ticket, by PR URL."""
+    if not work or not work["dir"]:
+        return {}
+    rounds = {}
+    for path in glob.glob(os.path.join(glob.escape(work["dir"]), "reviews", "R*", "round.md")):
+        name = ROUND_DIR.match(os.path.basename(os.path.dirname(path)))
+        front = _frontmatter(path)[0]
+        status = ROUND_STATUS.search(front)
+        if not name or not status:
+            continue
+        number = int(name.group(1))
+        for url in _pr_field(front):
+            if number > rounds.get(url, {"number": 0})["number"]:
+                rounds[url] = {"number": number, "status": status.group(1)}
+    return rounds
+
+
+def _pr_row(pr, review_round):
+    """One PR as the pane draws it. A record written before a field existed leaves it None."""
+    owner, step = _next_step(pr, review_round)
+    age = time.time() - float(pr.get("at") or 0)
+    return {
+        "name": f"{pr['repo']}{pr['ref']}", "url": pr["url"], "title": pr.get("title") or "",
+        "open": pr["state"] == "OPEN", "owner": owner, "step": step,
+        "checks": pr["checks"], "glyph": _text(PR_GLYPHS, pr["checks"]) if pr["checks"] else None,
+        "failing": pr.get("failing") or [],
+        "review": _text(PR_REVIEWS, pr.get("review") or "NONE"),
+        "round": f"R{review_round['number']} {review_round['status']}" if review_round else None,
+        "threads": pr.get("threads"), "merge": _text(PR_MERGE, pr.get("merge") or "UNKNOWN"),
+        "draft": bool(pr.get("draft")), "parent": pr.get("parent"),
+        "at": pr.get("at"), "stale": age > 3 * (_number("prRefreshSeconds") or 0),
+    }
+
+
+def _next_step(pr, review_round):
+    """(who moves next, what they do), the most blocking reason first."""
+    threads, merge, parent = pr.get("threads"), pr.get("merge"), pr.get("parent")
+    if pr["state"] != "OPEN":
+        return "done", _text(PR_LABELS, pr["state"]) or ""
+    unfinished = review_round and review_round["status"] != "fixed"
+    steps = (
+        ("conflict" in pr["needs"], "you", "conflict"),
+        (pr["checks"] == "fail", "you", "fail"),
+        ("CHANGES_REQUESTED" in pr["needs"], "you", "changes"),
+        (unfinished, "you", "round"),
+        (threads, "you", "threads"),
+        (pr["checks"] == "pending", "others", "pending"),
+        (pr.get("draft"), "you", "draft"),
+        (pr.get("review") == "REVIEW_REQUIRED", "others", "review"),
+        (parent, "others", "parent"),
+        (merge == "BEHIND", "you", "behind"),
+        # Never "ready" on a reading that is missing: an unread thread count is not zero.
+        (merge in MERGEABLE and threads == 0, "ready", "ready"),
+        (merge in MERGEABLE or merge in (None, "UNKNOWN"), "others", "unknown"),
+        (True, "others", "blocked"),
+    )
+    owner, key = next((owner, key) for applies, owner, key in steps if applies)
+    number = review_round["number"] if key == "round" else threads
+    return owner, (_text(PR_STEPS, key) or key).format(n=number, parent=parent)
 
 
 def _session(ctx, cwd, branch):
@@ -550,6 +638,12 @@ def _checks_from_github(rollup):
     return verdict
 
 
+def _failed_names(rollup):
+    checks = [check for check in rollup or [] if isinstance(check, dict)]
+    failed = [check for check in checks if (check.get("conclusion") or check.get("state")) in FAILED_CHECKS]
+    return list(dict.fromkeys(name for check in failed if (name := check.get("name") or check.get("context"))))
+
+
 def _checks_from_gitlab(pipeline):
     status = pipeline.get("status") if isinstance(pipeline, dict) else None
     if status == "success":
@@ -574,7 +668,7 @@ def _needs(checks, review, conflicts):
     return [name for name, applies in reasons.items() if applies]
 
 
-def _pr(ref, url, state, checks, review, conflicts):
+def _pr(ref, url, state, checks, review, conflicts, **shown):
     """One PR as the record keeps it, or {} for an answer that names none."""
     found = PR_REPO.search(url or "")
     if not found:
@@ -584,29 +678,88 @@ def _pr(ref, url, state, checks, review, conflicts):
         "url": url, "repo": found.group(1), "number": int(found.group(2)), "ref": ref, "state": state,
         "checks": checks, "text": _summary(ref, state, checks, review),
         "needs": _needs(checks, review, conflicts) if state == "OPEN" else [], "at": time.time(),
+        "review": review or None, **shown,
     }
 
 
 def pr_from_github(data):
     checks = _checks_from_github(data.get("statusCheckRollup"))
     conflicts = data.get("mergeable") == "CONFLICTING"
-    return _pr(f"#{data.get('number')}", data.get("url"), data.get("state"), checks, data.get("reviewDecision"), conflicts)
+    return _pr(
+        f"#{data.get('number')}", data.get("url"), data.get("state"), checks, data.get("reviewDecision"), conflicts,
+        title=data.get("title"), draft=data.get("isDraft") is True, merge=data.get("mergeStateStatus"),
+        failing=_failed_names(data.get("statusCheckRollup")),
+    )
 
 
 def pr_from_gitlab(data):
     state = {"merged": "MERGED", "closed": "CLOSED"}.get(data.get("state"))
     review = GITLAB_REVIEW.get(data.get("detailed_merge_status"))
     checks = _checks_from_gitlab(data.get("head_pipeline"))
-    return _pr(f"!{data.get('iid')}", data.get("web_url"), state, checks, review, data.get("has_conflicts") is True)
+    return _pr(
+        f"!{data.get('iid')}", data.get("web_url"), state, checks, review, data.get("has_conflicts") is True,
+        title=data.get("title"), draft=data.get("draft") is True,
+        merge=GITLAB_MERGE.get(data.get("detailed_merge_status"), "BLOCKED"),
+    )
+
+
+def _ask_json(argv, cwd):
+    """The parsed answer of a forge command, None when it failed."""
+    done = _run(argv, cwd=cwd, timeout=20)
+    try:
+        return json.loads(done.stdout) if done is not None and done.returncode == 0 else None
+    except ValueError:
+        return None
+
+
+def github_details(cwd, data):
+    """`threads` and `parent`, both None when GitHub did not answer."""
+    host = data["url"].split("/")[2]
+    answer = _ask_json([
+        "gh", "api", "graphql", "--hostname", host, "-f", f"query={GITHUB_DETAILS}",
+        "-f", f"id={data.get('id')}", "-f", f"base={data.get('baseRefName')}",
+    ], cwd)
+    try:
+        node = answer["data"]["node"]
+        threads = sum(1 for thread in node["reviewThreads"]["nodes"] if not thread["isResolved"])
+        parents = node["repository"]["pullRequests"]["nodes"]
+    except (KeyError, TypeError):
+        return {"threads": None, "parent": None}
+    return {"threads": threads, "parent": f"#{parents[0]['number']}" if parents else None}
+
+
+def gitlab_details(cwd, data):
+    """As github_details, plus the failed jobs, which a merge request does not name."""
+    base, _, number = data["web_url"].partition("/-/merge_requests/")
+    host, _, path = base.partition("://")[2].partition("/")
+    project = f"projects/{quote(path, safe='')}"
+
+    def ask(endpoint):
+        answer = _ask_json(["glab", "api", "--hostname", host, f"{project}/{endpoint}"], cwd)
+        return answer if isinstance(answer, list) else None
+
+    discussions = ask(f"merge_requests/{number}/discussions?per_page=100")
+    parents = ask(f"merge_requests?state=opened&per_page=1&source_branch={quote(data.get('target_branch') or '', safe='')}")
+    pipeline = data.get("head_pipeline") or {}
+    failed = pipeline.get("status") in FAILED_PIPELINES and pipeline.get("id")
+    jobs = ask(f"pipelines/{pipeline['id']}/jobs?scope[]=failed&per_page=100") if failed else None
+    return {
+        "threads": None if discussions is None else sum(1 for found in discussions if any(
+            note.get("resolvable") and not note.get("resolved") for note in found.get("notes") or [])),
+        "parent": f"!{parents[0]['iid']}" if parents else None,
+        "failing": list(dict.fromkeys(job["name"] for job in jobs or [] if not job.get("allow_failure"))),
+    }
 
 
 def _ask_forge(cwd, forge, target, repo=()):
     """The PR or MR as a record entry, {} when there is none, None when the forge did not answer."""
     if forge == "github":
-        fields = "number,url,state,reviewDecision,statusCheckRollup,mergeable"
+        fields = "id,number,url,title,state,isDraft,baseRefName,reviewDecision,statusCheckRollup,mergeable,mergeStateStatus"
         argv, read, missing = ["gh", "pr", "view", target, "--json", fields], pr_from_github, "no pull requests found"
+        details = github_details
     else:
         argv, read, missing = ["glab", "mr", "view", target, *repo, "--output", "json"], pr_from_gitlab, "no open merge request"
+        details = gitlab_details
     done = _run(argv, cwd=cwd, timeout=20)
     if done is None:
         return None
@@ -616,7 +769,10 @@ def _ask_forge(cwd, forge, target, repo=()):
         data = json.loads(done.stdout)
     except ValueError:
         return None
-    return read(data) if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return None
+    found = read(data)
+    return {**found, **details(cwd, data)} if found and found["state"] == "OPEN" else found
 
 
 def branch_pr(cwd, branch):
