@@ -40,6 +40,15 @@ if program == "gh":
     # The PRs this forge has, by URL; a branch is asked for by name and matched on its "head".
     asked = sys.argv[3]
     prs = json.loads(os.environ.get("FAKE_PRS", "{{}}"))
+    if sys.argv[1] == "api":
+        found = next(pr for pr in prs.values() if f"id={{pr['id']}}" in sys.argv)
+        if found["threads"] is None:
+            sys.exit("rate limited")
+        print(json.dumps({{"data": {{"node": {{
+            "reviewThreads": {{"nodes": [{{"isResolved": False}}] * found["threads"] + [{{"isResolved": True}}]}},
+            "repository": {{"pullRequests": {{"nodes": [{{"number": n}} for n in found["parents"]]}}}},
+        }}}}}}))
+        sys.exit()
     found = prs.get(asked) or next((pr for pr in prs.values() if pr["head"] == asked), None)
     if found is None:
         sys.exit("no pull requests found")
@@ -216,11 +225,13 @@ def test_a_review_round_worktree_without_a_work_root_reports_the_id_alone(env):
 API, WEB = "https://github.com/acme/acme-api", "https://github.com/acme/acme-web"
 
 
-def pr(url, head, state="OPEN", review="", conclusion="SUCCESS", mergeable="MERGEABLE"):
-    checks = [{"status": "COMPLETED", "conclusion": conclusion}] if conclusion else []
+def pr(url, head, state="OPEN", review="", conclusion="SUCCESS", mergeable="MERGEABLE", merge="CLEAN", draft=False, threads=0, parents=()):
+    checks = [{"name": "lint", "status": "COMPLETED", "conclusion": conclusion}] if conclusion else []
     return {
         "number": int(url.rsplit("/", 1)[1]), "url": url, "head": head, "state": state,
         "reviewDecision": review, "statusCheckRollup": checks, "mergeable": mergeable,
+        "id": url, "title": f"Title of {head}", "isDraft": draft, "baseRefName": "main", "mergeStateStatus": merge,
+        "threads": threads, "parents": list(parents),
     }
 
 
@@ -327,7 +338,7 @@ def test_a_branch_without_a_ticket_shows_its_pr_and_polls_once_per_refresh(env):
     assert last_token(env, "pane", PANE, TOKENS["pr"]) == expected
     assert last_token(env, "workspace", WORKSPACE, TOKENS["pr"]) == expected
     time.sleep(0.5)
-    assert len(calls(env, "gh")) == 1, "a turn inside the refresh window must not poll again"
+    assert len([call for call in calls(env, "gh") if call[0] == "pr"]) == 1, "a turn inside the refresh window must not poll again"
 
 
 def test_every_refresh_timer_uses_the_shared_interval():
@@ -418,6 +429,85 @@ def test_the_action_names_only_prs_that_wait_on_their_author(work):
     forget_polls(work)
     poll(work, api)
     assert shown(work, api)["action"] == "", "a merged PR waits on nobody"
+
+
+def test_the_rows_put_the_pr_that_waits_on_you_first(work):
+    ticket(work, "013", "Draft order", f"{API}/pull/31", f"{WEB}/pull/28")
+    review = work["vault"] / "cross-org" / "tickets" / "T-013-slug" / "reviews"
+    for number, status in ((2, "open"), (10, "fixed")):
+        (review / f"R{number}").mkdir(parents=True)
+        (review / f"R{number}" / "round.md").write_text(f"---\nstatus: {status}\npr: {WEB}/pull/28\n---\n")
+    forge(work, pr(f"{API}/pull/31", "feature/t013", review="REVIEW_REQUIRED"), pr(f"{WEB}/pull/28", "x", conclusion="FAILURE", threads=2))
+    api = checkout(work, "acme-api", "013")
+    poll(work, api)
+    web, waiting = shown(work, api)["prs"]
+    assert (web["name"], web["owner"], web["step"]) == ("acme-web#28", "you", HERDR["prSteps"]["fail"])
+    assert (web["failing"], web["threads"], web["round"]) == (["lint"], 2, "R10 fixed"), "the latest round is by number"
+    assert (waiting["name"], waiting["owner"], waiting["round"]) == ("acme-api#31", "others", None)
+    assert not web["stale"]
+
+
+READY = {
+    "state": "OPEN", "checks": "pass", "needs": [], "review": "APPROVED", "threads": 0, "merge": "CLEAN", "draft": False, "parent": None,
+}
+
+
+@pytest.mark.parametrize(("change", "review_round", "owner", "step"), [
+    ({}, None, "ready", "ready"),
+    ({}, {"number": 2, "status": "fixed"}, "ready", "ready"),
+    ({}, {"number": 2, "status": "triaged"}, "you", "round"),
+    ({"threads": 3}, None, "you", "threads"),
+    ({"threads": None}, None, "others", "unknown"),
+    ({"merge": "UNKNOWN"}, None, "others", "unknown"),
+    ({"draft": True}, None, "you", "draft"),
+    ({"parent": "#4"}, None, "others", "parent"),
+    ({"merge": "BEHIND"}, None, "you", "behind"),
+    ({"merge": "BLOCKED"}, None, "others", "blocked"),
+    ({"checks": "pending", "draft": True}, None, "others", "pending"),
+    ({"checks": "fail", "needs": ["fail", "conflict"]}, None, "you", "conflict"),
+])
+def test_the_next_step_is_the_most_blocking_reason(change, review_round, owner, step):
+    found = {**READY, **change}
+    number = review_round["number"] if step == "round" else found["threads"]
+    expected = HERDR["prSteps"][step].format(n=number, parent=found["parent"])
+    assert load_module()._next_step(found, review_round) == (owner, expected)
+
+
+def test_a_record_from_before_the_new_fields_still_makes_a_row():
+    old = {"url": f"{API}/pull/7", "repo": "acme-api", "number": 7, "ref": "#7", "state": "OPEN", "checks": None, "text": "#7", "needs": [], "at": 1}
+    row = load_module()._pr_row(old, None)
+    assert (row["owner"], row["threads"], row["stale"]) == ("others", None, True)
+
+
+def test_an_unanswered_thread_count_is_not_zero(env):
+    git(env["repo"], "remote", "add", "origin", f"{API}.git")
+    forge(env, pr(f"{API}/pull/7", "main", threads=None))
+    poll(env, env["repo"])
+    row, = shown(env, env["repo"])["prs"]
+    assert row["threads"] is None and row["owner"] != "ready"
+
+
+def test_gitlab_details(monkeypatch):
+    module = load_module()
+    asked = []
+    note = {"resolvable": True, "resolved": False}
+    answers = {
+        "discussions": [{"notes": [note, note]}, {"notes": [{**note, "resolved": True}]}, {"notes": [{"resolvable": False}]}],
+        "source_branch=feature%2Fbase": [{"iid": 4}],
+        "jobs": [{"name": "e2e"}, {"name": "flaky", "allow_failure": True}],
+    }
+
+    def answer(argv, cwd):
+        asked.append(argv)
+        return next(found for part, found in answers.items() if part in argv[-1])
+
+    monkeypatch.setattr(module, "_ask_json", answer)
+    data = {
+        "web_url": "https://gitlab.acme.com/group/sub/api/-/merge_requests/9", "target_branch": "feature/base",
+        "head_pipeline": {"id": 5, "status": "failed"},
+    }
+    assert module.gitlab_details(None, data) == {"threads": 1, "parent": "!4", "failing": ["e2e"]}
+    assert all(argv[3] == "gitlab.acme.com" and argv[4].startswith("projects/group%2Fsub%2Fapi/") for argv in asked)
 
 
 def test_a_forge_that_does_not_answer_keeps_the_last_reading(work, monkeypatch):

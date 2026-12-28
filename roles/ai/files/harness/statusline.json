@@ -55,6 +55,37 @@
       "CHANGES_REQUESTED": "changes requested",
       "conflict": "has conflicts"
     },
+    "prReviews": {
+      "APPROVED": "approved",
+      "CHANGES_REQUESTED": "changes requested",
+      "REVIEW_REQUIRED": "waiting",
+      "NONE": "none"
+    },
+    "prMerge": {
+      "CLEAN": "can merge",
+      "UNSTABLE": "can merge",
+      "HAS_HOOKS": "can merge",
+      "BEHIND": "behind base",
+      "DIRTY": "has conflicts",
+      "BLOCKED": "blocked",
+      "DRAFT": "draft",
+      "UNKNOWN": "not known yet"
+    },
+    "prSteps": {
+      "conflict": "resolve conflicts",
+      "fail": "fix CI",
+      "changes": "address requested changes",
+      "round": "finish review round R{n}",
+      "threads": "resolve open threads: {n}",
+      "pending": "waiting for CI",
+      "draft": "mark as ready for review",
+      "review": "waiting for reviewer",
+      "parent": "waiting for {parent} to merge",
+      "behind": "update from base",
+      "ready": "ready to merge",
+      "unknown": "waiting for a full reading",
+      "blocked": "blocked by merge rules"
+    },
     "waiting": { "prefix": "waiting", "input": "input" }
   },
   "packageManagers": [

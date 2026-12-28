@@ -1,5 +1,5 @@
 {
   "name": "cc-pr",
-  "version": "0.1.0",
-  "description": "Shows above the prompt when a PR of this session's ticket waits on you: failed checks, requested changes or conflicts"
+  "version": "0.2.0",
+  "description": "Shows above the prompt when a PR of this session's ticket waits on you, and lists every PR of the ticket with its CI, review and merge state in a /prs pane"
 }
